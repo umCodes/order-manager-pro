@@ -37,7 +37,13 @@ export type DriverDayAction = {
  * there, with everything done there in order. A customer marked visited by
  * hand with nothing else done is a stop with no actions.
  */
-export type DriverDayStop = { customer: string; at: string; actions: DriverDayAction[] }
+export type DriverDayStop = {
+    customer: string
+    /** From the customer's Zoho address; empty when none is saved. */
+    district: string
+    at: string
+    actions: DriverDayAction[]
+}
 
 /** Everything the daily report PDF shows, already worked out. */
 export type DailyReportData = {
@@ -162,17 +168,11 @@ const nameKey = (name: string) => name.trim().toLowerCase()
  * those with no address saved are grouped under an empty district.
  */
 async function districtsGoneTo(
-    accessToken: string,
+    contacts: any[],
     activity: { delivery: string[]; payment: string[]; return: string[] },
     visits: DoneVisit[],
 ): Promise<ReportDistrict[]> {
 
-    let contacts: any[] = []
-    try {
-        contacts = ((await ZohoGetCustomersCached(accessToken)) as any[]) ?? []
-    } catch (error) {
-        console.error("Daily report: couldn't read the customers for districts", error)
-    }
     const byId = new Map(contacts.map((contact) => [String(contact.contact_id), contact]))
     const byName = new Map(contacts.map((contact) => [nameKey(String(contact.contact_name ?? "")), contact]))
 
@@ -242,6 +242,7 @@ export function driverDayStops(
     returns: { customer: string; at: string; number: string; total: number; lines: ReportLine[] }[],
     payments: { customer: string; at: string; amount: number }[],
     visits: { customer_name: string; visited_at: string; confirmation: DoneVisit["confirmation"] }[],
+    districtOf: (customer: string) => string = () => "",
 ): DriverDayStop[] {
     const items = (lines: ReportLine[]) => round3(lines.reduce((sum, line) => sum + line.quantity, 0))
     const events: { customer: string; at: string; action?: DriverDayAction }[] = [
@@ -259,7 +260,7 @@ export function driverDayStops(
         const time = Date.parse(event.at)
         let stop = [...stops].reverse().find((candidate) => candidate.key === key)
         if (!stop || time - stop.last > SAME_STOP_MS) {
-            stop = { key, last: time, customer: event.customer.trim(), at: event.at, actions: [] }
+            stop = { key, last: time, customer: event.customer.trim(), district: districtOf(event.customer), at: event.at, actions: [] }
             stops.push(stop)
         }
         stop.last = time
@@ -334,7 +335,18 @@ export async function buildDailyReport(accessToken: string, day: string): Promis
     }
 
     const visits = await visitsOn(day)
-    const districts = await districtsGoneTo(accessToken, {
+    let contacts: any[] = []
+    try {
+        contacts = ((await ZohoGetCustomersCached(accessToken)) as any[]) ?? []
+    } catch (error) {
+        console.error("Daily report: couldn't read the customers for districts", error)
+    }
+    const contactsByName = new Map(contacts.map((contact) => [nameKey(String(contact.contact_name ?? "")), contact]))
+    const districtOf = (customer: string) => {
+        const contact = contactsByName.get(nameKey(customer))
+        return contact ? (getContactAddress(contact)?.district?.trim() ?? "") : ""
+    }
+    const districts = await districtsGoneTo(contacts, {
         delivery: invoices.map((invoice) => invoice.customer),
         payment: recorded.payments.map((payment) => payment.customer),
         return: recorded.returns.map((ret) => ret.customer),
@@ -362,6 +374,6 @@ export async function buildDailyReport(accessToken: string, day: string): Promis
         drafts,
         backupLists,
         districts,
-        driverDay: driverDayStops(invoices, recorded.returns, recorded.payments, visits),
+        driverDay: driverDayStops(invoices, recorded.returns, recorded.payments, visits, districtOf),
     }
 }

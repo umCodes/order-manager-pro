@@ -4,7 +4,7 @@ import { businessDayWindow, businessTimeParts } from "../utils/businessDate.js";
 import { lineWeightKg } from "../utils/packWeight.js";
 import { toAmharicUnit } from "../utils/units.js";
 import { drawMixedLine, registerArabicFonts } from "./mixedText.js";
-import { DRIVER_DAY_PAGE, drawDriverDay } from "./driverDay.js";
+import { drawDriverDay } from "./driverDay.js";
 import type { DailyReportData, DistrictActivity, InvoiceStatus } from "../services/dailyReport/report.js";
 import type { ReportLine } from "../services/dailyReport/store.js";
 
@@ -79,21 +79,20 @@ type Col = { w: number; align?: "left" | "right" | "center" };
 /** A table cell: plain text, or text with a smaller second line, bold, or a status badge. */
 type Cell = string | { main: string; sub?: string | undefined; bold?: boolean; badge?: InvoiceStatus };
 
-/** The report's own pages; every page it adds says so, since the document may open with driver's day pages. */
 const A4_PAGE: PDFKit.PDFDocumentOptions = { size: "A4", margin: MARGIN };
 
 export function createDailyReportPdfBuffer(report: DailyReportData): Promise<Buffer> {
   const hasDriverDay = report.driverDay.length > 0;
-  const first = hasDriverDay ? { size: DRIVER_DAY_PAGE, margin: 0 } : A4_PAGE;
-  return renderToBuffer({ ...first, bufferPages: true }, (doc) => {
+  return renderToBuffer({ ...A4_PAGE, ...(hasDriverDay ? { margin: 0 } : {}), bufferPages: true }, (doc) => {
     doc.registerFont("R", FONT_ETHIOPIC_MERGED_REGULAR);
     doc.registerFont("B", FONT_ETHIOPIC_MERGED_BOLD);
     registerArabicFonts(doc);
 
     // ---------- the driver's day (opens the report) ----------
+    let driverDayPages = 0;
     if (hasDriverDay) {
       const start = businessTimeParts(businessDayWindow(report.day).start);
-      drawDriverDay(doc, report.driverDay, { weekday: WEEKDAYS[start.weekday] ?? "", date: `${start.day} ${MONTHS[start.month]} ${start.year}` });
+      driverDayPages = drawDriverDay(doc, report.driverDay, { weekday: WEEKDAYS[start.weekday] ?? "", date: `${start.day} ${MONTHS[start.month]} ${start.year}` });
       doc.addPage(A4_PAGE);
       doc.y = MARGIN;
     }
@@ -433,14 +432,13 @@ export function createDailyReportPdfBuffer(report: DailyReportData): Promise<Buf
     for (let i = 0; i < range.count; i++) {
       doc.switchToPage(range.start + i);
       doc.page.margins.bottom = 0;
-      // Driver's day pages are the narrow dark ones.
-      const dark = doc.page.width < 400;
-      const side = dark ? 24 : L;
+      // The driver's day pages are the first ones, dark.
+      const dark = i < driverDayPages;
       doc
         .font("B")
-        .fontSize(dark ? 9.5 : 11)
+        .fontSize(11)
         .fillColor(dark ? "#7d8590" : SECOND)
-        .text(`ገጽ ${i + 1} ከ ${range.count}`, side, doc.page.height - (dark ? 28 : 36), { width: doc.page.width - side * 2, align: "center", lineBreak: false });
+        .text(`ገጽ ${i + 1} ከ ${range.count}`, L, doc.page.height - 36, { width: W, align: "center", lineBreak: false });
     }
   });
 }

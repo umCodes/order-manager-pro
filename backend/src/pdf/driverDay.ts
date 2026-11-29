@@ -4,9 +4,11 @@ import { businessTimeParts } from "../utils/businessDate.js";
 import type { DriverDayAction, DriverDayStop } from "../services/dailyReport/report.js";
 
 /**
- * The driver's day: the pages that open the daily report. Phone-sized and
- * dark, set in Menbere. Each stop at a customer is a dot with the time and
- * the customer's name, and under it, indented, everything done there in
+ * The driver's day: the pages that open the daily report. A4 like the rest
+ * of the report but dark, set in Menbere and drawn large (laid out on a
+ * phone-width page scaled up by SCALE). Each stop at a customer is a dot
+ * with the time, the customer's name and their district (in the district's
+ * own colour, see districtColor), and under it, indented, everything done there in
  * order with its own time: an invoice (number, then its amount and how many
  * items), a return (the same) or a payment (its amount). Colour tells them
  * apart; there are no boxes or lines. Runs on over as many pages as needed.
@@ -14,8 +16,36 @@ import type { DriverDayAction, DriverDayStop } from "../services/dailyReport/rep
  * must already be registered on the document.
  */
 
-/** The page size of the driver's day (points): about a phone screen. */
-export const DRIVER_DAY_PAGE: [number, number] = [380, 694];
+/** How much larger than A4's own scale the driver's day is drawn. */
+const SCALE = 1.5;
+const A4: [number, number] = [595.28, 841.89];
+
+/**
+ * A district's colour: the same in every report, however many districts
+ * there are and whichever others turn up that day, so a district is always
+ * recognised by it. Its name (ignoring case and spacing) is hashed (FNV-1a)
+ * to a hue, at a lightness that reads on the dark page; no list of
+ * districts is kept. Two districts can land on close hues, but the name
+ * beside the colour always tells them apart.
+ */
+export function districtColor(district: string): string {
+  let hash = 0x811c9dc5;
+  for (const char of district.trim().toLowerCase().replace(/\s+/g, " ")) {
+    hash ^= char.codePointAt(0) ?? 0;
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hslToHex(hash % 360, 70, 70);
+}
+
+function hslToHex(h: number, s: number, l: number) {
+  const a = (s / 100) * Math.min(l / 100, 1 - l / 100);
+  const channel = (n: number) => {
+    const k = (n + h / 30) % 12;
+    const value = l / 100 - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+    return Math.round(value * 255).toString(16).padStart(2, "0");
+  };
+  return `#${channel(0)}${channel(8)}${channel(4)}`;
+}
 
 const BG = "#121417";
 const INK = "#f3f4f6";
@@ -32,25 +62,35 @@ const time = (iso: string) => businessTimeParts(new Date(iso)).time;
 
 /**
  * Draws the driver's day starting on the current page, which must be a
- * fresh DRIVER_DAY_PAGE page; adds more such pages as it runs on. Page
- * numbers are left to the caller.
+ * fresh A4 page; adds more as it runs on. Returns how many pages it took.
+ * Page numbers are left to the caller.
  */
-export function drawDriverDay(doc: PDFKit.PDFDocument, stops: DriverDayStop[], heading: { weekday: string; date: string }) {
+export function drawDriverDay(doc: PDFKit.PDFDocument, stops: DriverDayStop[], heading: { weekday: string; date: string }): number {
   doc.registerFont("MR", FONT_MENBERE_REGULAR);
   doc.registerFont("MB", FONT_MENBERE_BOLD);
-  const [PW, PH] = DRIVER_DAY_PAGE;
+  // Laid out in page units SCALE times larger than A4's points.
+  const PW = A4[0] / SCALE;
+  const PH = A4[1] / SCALE;
   const W = PW - M * 2;
-  const BOTTOM = PH - 46;
+  const BOTTOM = PH - 34;
   const TX = M + 14;
   const NX = M + 80;
   const IX = NX + 10;
 
-  const paint = () => doc.rect(0, 0, PW, PH).fill(BG);
+  let pages = 1;
+  const paint = () => {
+    doc.rect(0, 0, A4[0], A4[1]).fill(BG);
+    // Undone at the page's end, so page numbers drawn later are at A4's own scale.
+    doc.save();
+    doc.scale(SCALE);
+  };
   paint();
   let y = M + 4;
   const ensure = (height: number) => {
     if (y + height <= BOTTOM) return;
-    doc.addPage({ size: DRIVER_DAY_PAGE, margin: 0 });
+    doc.restore();
+    doc.addPage({ size: "A4", margin: 0 });
+    pages++;
     paint();
     y = M + 4;
   };
@@ -92,7 +132,18 @@ export function drawDriverDay(doc: PDFKit.PDFDocument, stops: DriverDayStop[], h
     ensure(26 + (stop.actions[0] ? actionHeight(stop.actions[0]) : 0));
     doc.circle(M + 4, y + 8, 4).fill(INK);
     doc.font("MB").fontSize(12).fillColor(INK).text(time(stop.at), TX, y + 1, { width: NX - TX - 6, lineBreak: false });
-    drawMixedLine(doc, stop.customer, NX, y - 1, { font: "MB", bold: true, size: 14.5, color: INK, width: W - (NX - M) });
+    // The district at the right end of the line, in its colour; the name gets the rest.
+    let districtWidth = 0;
+    if (stop.district) {
+      doc.font("MB").fontSize(11);
+      const color = districtColor(stop.district);
+      const textWidth = Math.min(doc.widthOfString(stop.district), 110);
+      districtWidth = textWidth + 12;
+      const right = M + W;
+      doc.circle(right - textWidth - 8, y + 8, 3.2).fill(color);
+      doc.font("MB").fontSize(11).fillColor(color).text(stop.district, right - textWidth, y + 1.5, { width: textWidth, lineBreak: false, ellipsis: true });
+    }
+    drawMixedLine(doc, stop.customer, NX, y - 1, { font: "MB", bold: true, size: 14.5, color: INK, width: W - (NX - M) - districtWidth - 8 });
     y += 26;
     for (const action of stop.actions) {
       ensure(actionHeight(action));
@@ -111,4 +162,6 @@ export function drawDriverDay(doc: PDFKit.PDFDocument, stops: DriverDayStop[], h
     }
     y += 12;
   }
+  doc.restore();
+  return pages;
 }

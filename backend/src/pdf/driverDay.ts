@@ -5,10 +5,11 @@ import type { DriverDayAction, DriverDayStop } from "../services/dailyReport/rep
 
 /**
  * The driver's day: the pages that open the daily report. A4 like the rest
- * of the report but dark, set in Menbere and drawn large (laid out on a
+ * of the report, set in Menbere and drawn large (laid out on a
  * phone-width page scaled up by SCALE). Each stop at a customer is a dot
- * with the time, the customer's name and their district (in the district's
- * own colour, see districtColor), and under it, indented, everything done there in
+ * with the time, the customer's name and their district (a location pin in
+ * the district's own colour, see districtColor); a thin line runs from dot
+ * to dot down the day; and under each, indented, everything done there in
  * order with its own time: an invoice (number, then its amount and how many
  * items), a return (the same) or a payment (its amount). Colour tells them
  * apart; there are no boxes or lines. Runs on over as many pages as needed.
@@ -24,7 +25,7 @@ const A4: [number, number] = [595.28, 841.89];
  * A district's colour: the same in every report, however many districts
  * there are and whichever others turn up that day, so a district is always
  * recognised by it. Its name (ignoring case and spacing) is hashed (FNV-1a)
- * to a hue, at a lightness that reads on the dark page; no list of
+ * to a hue, at a strength and darkness that read on the white page; no list of
  * districts is kept. Two districts can land on close hues, but the name
  * beside the colour always tells them apart.
  */
@@ -34,7 +35,7 @@ export function districtColor(district: string): string {
     hash ^= char.codePointAt(0) ?? 0;
     hash = Math.imul(hash, 0x01000193) >>> 0;
   }
-  return hslToHex(hash % 360, 70, 70);
+  return hslToHex(hash % 360, 68, 42);
 }
 
 function hslToHex(h: number, s: number, l: number) {
@@ -47,12 +48,13 @@ function hslToHex(h: number, s: number, l: number) {
   return `#${channel(0)}${channel(8)}${channel(4)}`;
 }
 
-const BG = "#121417";
-const INK = "#f3f4f6";
-const MUTE = "#7d8590";
-const SOFT = "#c9ced6";
-const RULE = "#2a2f36";
-const COLOR: Record<DriverDayAction["kind"], string> = { invoice: "#7aa8ff", return: "#f4b65a", payment: "#4fd685" };
+const BG = "#ffffff";
+const INK = "#111827";
+const MUTE = "#6b7280";
+const SOFT = "#374151";
+const RULE = "#e5e7eb";
+const THREAD = "#d1d5db";
+const COLOR: Record<DriverDayAction["kind"], string> = { invoice: "#2563eb", return: "#d97706", payment: "#16a34a" };
 const LABEL: Record<DriverDayAction["kind"], string> = { invoice: "ደረሰኝ", return: "ተመላሽ", payment: "ክፍያ" };
 
 const M = 24;
@@ -86,13 +88,36 @@ export function drawDriverDay(doc: PDFKit.PDFDocument, stops: DriverDayStop[], h
   };
   paint();
   let y = M + 4;
+  const DOT_X = M + 4;
+  /** Where the thread line last left off on this page (a dot, or the page top when it runs on); null before the first stop. */
+  let threadFrom: number | null = null;
+  /** Draws the thread down to `to`; dots are left untouched (the line stops a little short of them). */
+  const thread = (to: number, toDot = false) => {
+    if (threadFrom === null) return;
+    const from = threadFrom + (threadFromDot ? 7 : 0);
+    const end = to - (toDot ? 7 : 0);
+    if (end > from) doc.moveTo(DOT_X, from).lineTo(DOT_X, end).lineWidth(1.4).strokeColor(THREAD).stroke();
+  };
+  let threadFromDot = false;
   const ensure = (height: number) => {
     if (y + height <= BOTTOM) return;
+    // The thread runs off the bottom of this page and on from the top of the next.
+    thread(BOTTOM);
+    if (threadFrom !== null) {
+      threadFrom = M - 6;
+      threadFromDot = false;
+    }
     doc.restore();
     doc.addPage({ size: "A4", margin: 0 });
     pages++;
     paint();
     y = M + 4;
+  };
+  /** A small location pin, its point at (x, y + 5). */
+  const pin = (x: number, top: number, color: string) => {
+    const cy = top - 1.5;
+    doc.path(`M ${x - 4} ${cy} A 4 4 0 1 1 ${x + 4} ${cy} L ${x} ${cy + 7} Z`).fill(color);
+    doc.circle(x, cy, 1.5).fill(BG);
   };
   /** An amount with a small "SAR" after it; returns the width drawn. */
   const amount = (text: string, x: number, top: number, size: number, color: string) => {
@@ -130,7 +155,10 @@ export function drawDriverDay(doc: PDFKit.PDFDocument, stops: DriverDayStop[], h
   const actionHeight = (action: DriverDayAction) => (action.kind === "payment" ? 22 : 40);
   for (const stop of stops) {
     ensure(26 + (stop.actions[0] ? actionHeight(stop.actions[0]) : 0));
-    doc.circle(M + 4, y + 8, 4).fill(INK);
+    thread(y + 8, true);
+    threadFrom = y + 8;
+    threadFromDot = true;
+    doc.circle(DOT_X, y + 8, 4.5).fill(INK);
     doc.font("MB").fontSize(12).fillColor(INK).text(time(stop.at), TX, y + 1, { width: NX - TX - 6, lineBreak: false });
     // The district at the right end of the line, in its colour; the name gets the rest.
     let districtWidth = 0;
@@ -138,9 +166,9 @@ export function drawDriverDay(doc: PDFKit.PDFDocument, stops: DriverDayStop[], h
       doc.font("MB").fontSize(11);
       const color = districtColor(stop.district);
       const textWidth = Math.min(doc.widthOfString(stop.district), 110);
-      districtWidth = textWidth + 12;
+      districtWidth = textWidth + 14;
       const right = M + W;
-      doc.circle(right - textWidth - 8, y + 8, 3.2).fill(color);
+      pin(right - textWidth - 9, y + 8, color);
       doc.font("MB").fontSize(11).fillColor(color).text(stop.district, right - textWidth, y + 1.5, { width: textWidth, lineBreak: false, ellipsis: true });
     }
     drawMixedLine(doc, stop.customer, NX, y - 1, { font: "MB", bold: true, size: 14.5, color: INK, width: W - (NX - M) - districtWidth - 8 });

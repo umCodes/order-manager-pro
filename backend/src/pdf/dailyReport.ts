@@ -89,10 +89,9 @@ export function createDailyReportPdfBuffer(report: DailyReportData): Promise<Buf
     registerArabicFonts(doc);
 
     // ---------- the driver's day (opens the report) ----------
-    let driverDayPages = 0;
     if (hasDriverDay) {
       const start = businessTimeParts(businessDayWindow(report.day).start);
-      driverDayPages = drawDriverDay(doc, report.driverDay, { weekday: WEEKDAYS[start.weekday] ?? "", date: `${start.day} ${MONTHS[start.month]} ${start.year}` });
+      drawDriverDay(doc, report.driverDay, { weekday: WEEKDAYS[start.weekday] ?? "", date: `${start.day} ${MONTHS[start.month]} ${start.year}` });
       doc.addPage(A4_PAGE);
       doc.y = MARGIN;
     }
@@ -432,12 +431,10 @@ export function createDailyReportPdfBuffer(report: DailyReportData): Promise<Buf
     for (let i = 0; i < range.count; i++) {
       doc.switchToPage(range.start + i);
       doc.page.margins.bottom = 0;
-      // The driver's day pages are the first ones, dark.
-      const dark = i < driverDayPages;
       doc
         .font("B")
         .fontSize(11)
-        .fillColor(dark ? "#7d8590" : SECOND)
+        .fillColor(SECOND)
         .text(`ገጽ ${i + 1} ከ ${range.count}`, L, doc.page.height - 36, { width: W, align: "center", lineBreak: false });
     }
   });

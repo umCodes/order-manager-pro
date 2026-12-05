@@ -13,6 +13,7 @@ import {
     resendPaymentChangeNotification,
     getCustomerDraftInvoices,
     getCustomerTransactions,
+    getCustomerItemPrices,
     addCustomerContact,
     updateCustomerContact,
     deleteCustomerContact,
@@ -28,6 +29,7 @@ customersRouter.put('/customers/:id', updateCustomer);
 customersRouter.patch('/customers/:id/status', setCustomerStatus);
 customersRouter.get('/customers/:id/invoices/drafts', getCustomerDraftInvoices);
 customersRouter.get('/customers/:id/transactions', getCustomerTransactions);
+customersRouter.get('/customers/:id/prices', getCustomerItemPrices);
 customersRouter.get('/customers/:id/payments', getCustomerPayments);
 customersRouter.post('/customers/:id/payments', payCustomerBalance);
 customersRouter.post('/customers/:id/payments/:paymentId/notify', sendCustomerPaymentNotification);

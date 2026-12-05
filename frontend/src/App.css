@@ -2056,6 +2056,14 @@
   color: var(--color-gray-700);
 }
 
+/* The catalog price, struck through, beside the customer's own price. */
+.item-row__catalog-rate {
+  margin-right: 6px;
+  font-size: 12px;
+  color: var(--color-gray-400);
+  text-decoration: line-through;
+}
+
 .item-row__chevron {
   color: var(--color-gray-400);
   transition: transform 0.2s ease;

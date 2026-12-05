@@ -4,6 +4,7 @@ import { fetchGeneralItemIds, fetchItemCategorySettings, fetchItems } from "../l
 import { unitOptions } from "../lib/units";
 import { groupItemsByCategory } from "../lib/itemSummary";
 import { cartLineItemId, nextCartKey } from "../lib/cart";
+import { withCustomerPrices, type CustomerPrices } from "../lib/customerPrices";
 import AddItemRow, { type DraftForm } from "./AddItemRow";
 import RefreshButton from "./RefreshButton";
 import type { Cart, CartLine, CatalogItem } from "../types";
@@ -33,6 +34,11 @@ type Props = {
    * the price fixed.
    */
   returnItems?: { items: CatalogItem[]; maxQuantity: Record<string, number> };
+  /**
+   * The customer's own prices (lib/customerPrices.ts): items they've bought
+   * before show, and start new lines at, their price instead of the catalog's.
+   */
+  customerPrices?: CustomerPrices | null;
 };
 
 /**
@@ -55,6 +61,7 @@ export default function AddItemModal({
   onItemsRefreshed,
   showExcludeFromTelegram,
   returnItems,
+  customerPrices,
 }: Props) {
   return (
     <div className={`sheet-overlay${open ? " sheet-overlay--open" : ""}`}>
@@ -72,6 +79,7 @@ export default function AddItemModal({
             onItemsRefreshed={onItemsRefreshed}
             showExcludeFromTelegram={showExcludeFromTelegram}
             returnItems={returnItems}
+            customerPrices={customerPrices}
           />
         </div>
       </div>
@@ -120,8 +128,14 @@ function SheetContent({
   onItemsRefreshed,
   showExcludeFromTelegram = true,
   returnItems,
+  customerPrices,
 }: SheetContentProps) {
-  const [items, setItems] = useState<CatalogItem[]>(returnItems?.items ?? []);
+  const [catalogItems, setItems] = useState<CatalogItem[]>(returnItems?.items ?? []);
+  // A return keeps the invoice's own prices; otherwise the customer's prices replace the catalog's.
+  const items = useMemo(
+    () => (returnItems ? catalogItems : withCustomerPrices(catalogItems, customerPrices)),
+    [catalogItems, customerPrices, returnItems],
+  );
   const initialLine = initialItemId ? cart[initialItemId] : undefined;
   const initialCatalogId = initialItemId ? (initialLine ? cartLineItemId(initialItemId, initialLine) : initialItemId) : null;
   const [expandedId, setExpandedId] = useState<string | null>(initialCatalogId);
@@ -151,7 +165,7 @@ function SheetContent({
     fetchItems().then((fetchedItems) => {
       setItems(fetchedItems);
       if (initialItemId) {
-        const item = fetchedItems.find((i) => i.item_id === initialCatalogId);
+        const item = withCustomerPrices(fetchedItems, customerPrices).find((i) => i.item_id === initialCatalogId);
         const existing = cart[initialItemId];
         if (item) {
           setForm({

@@ -4,6 +4,7 @@ import {
   sendInvoiceReturnNotification,
   fetchInvoiceById,
   fetchCustomerById,
+  fetchCustomerPrices,
   fetchCustomers,
   refreshCachedCustomer,
   markInvoiceAsSent,
@@ -43,6 +44,7 @@ import { useBackHandler } from "../lib/native/history";
 import ChangeCustomerModal from "../components/ChangeCustomerModal";
 import { customerChangeReason, dateChangeReason, lineItemsChangeReason } from "../lib/invoiceChangeReason";
 import AddItemModal from "../components/AddItemModal";
+import type { CustomerPrices } from "../lib/customerPrices";
 import ShortageNote from "../components/ShortageNote";
 import PreparationBadge from "../components/PreparationBadge";
 import { linesWithReportApplied, matchShortagesToLines } from "../lib/shortages";
@@ -101,6 +103,16 @@ export default function InvoiceDetailsPage({ invoiceId, onBack, onSelectCustomer
 
 function InvoiceDetailsView({ invoiceId, onBack, onSelectCustomer }: Props) {
   const [invoice, setInvoice] = useState<InvoiceDetail | null>(null);
+  /** The invoice customer's own prices, for items added here (lib/customerPrices.ts). */
+  const [loadedPrices, setLoadedPrices] = useState<{ customerId: string; prices: CustomerPrices } | null>(null);
+  const pricesCustomerId = invoice?.customer_id ?? "";
+  const customerPrices = loadedPrices?.customerId === pricesCustomerId ? loadedPrices.prices : null;
+  useEffect(() => {
+    if (!pricesCustomerId) return;
+    fetchCustomerPrices(pricesCustomerId)
+      .then((prices) => setLoadedPrices({ customerId: pricesCustomerId, prices }))
+      .catch(() => {});
+  }, [pricesCustomerId]);
   const [customer, setCustomer] = useState<Contact | null>(null);
   const [customerError, setCustomerError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -1218,6 +1230,7 @@ function InvoiceDetailsView({ invoiceId, onBack, onSelectCustomer }: Props) {
           onCommitItem={handlePickerCommit}
           onRemoveItem={handlePickerRemove}
           showExcludeFromTelegram={false}
+          customerPrices={customerPrices}
         />
       )}
 

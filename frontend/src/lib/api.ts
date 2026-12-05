@@ -249,6 +249,25 @@ export async function fetchCustomerDraftInvoices(customerId: string): Promise<Dr
   return data.drafts;
 }
 
+/** A customer's own price for an item: the one they were charged most often (`times` of `of` sales). */
+export type CustomerPrice = { rate: number; times: number; of: number };
+
+/**
+ * The customer's own price for each item they've bought, by item id,
+ * learned from their sent invoices. Items they never bought aren't listed.
+ */
+export async function fetchCustomerPrices(customerId: string): Promise<Record<string, CustomerPrice>> {
+  const response = await apiFetch(`${API_BASE_URL}/api/customers/${customerId}/prices`);
+
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.error ?? `Failed to fetch customer prices (${response.status})`);
+  }
+
+  const data = await response.json();
+  return data.prices ?? {};
+}
+
 /** Where a customer-level discount landed: one entry per invoice it went on. */
 export type CustomerPaymentDiscount = { invoice_id: string; invoice_number: string; amount: number };
 

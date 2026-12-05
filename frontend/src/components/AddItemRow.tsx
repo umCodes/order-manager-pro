@@ -79,7 +79,12 @@ const AddItemRow = forwardRef<HTMLDivElement, Props>(function AddItemRow({
           </div>
         </div>
         <div className="item-row__side">
-          <span className="item-row__rate">{currency(item.rate)}</span>
+          <span className="item-row__rate">
+            {item.catalog_rate !== undefined && (
+              <span className="item-row__catalog-rate" title="Catalog price">{currency(item.catalog_rate)}</span>
+            )}
+            {currency(item.rate)}
+          </span>
           <ChevronDown
             size={18}
             className={`item-row__chevron${isExpanded ? " item-row__chevron--open" : ""}`}

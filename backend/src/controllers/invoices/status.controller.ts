@@ -17,6 +17,7 @@ import { recordReportInvoiceSent, recordReportPayment, removeReportInvoice } fro
 import { confirmVisitByActivity } from "../../services/visits.js";
 import { applyUnusedCredits } from "../../services/credits.js";
 import { releaseBackupUsage, takeBackupForQuickInvoice } from "../../services/backupUsage.js";
+import { forgetInvoicePrices, recordInvoicePrices } from "../../services/customerPrices.js";
 
 /**
  * Records a payment against one invoice, optionally applying a discount
@@ -53,6 +54,8 @@ export async function payInvoiceBalance(req: Request, res: Response) {
       });
       // Handed over within minutes of being created: it came from backup stock.
       await takeBackupForQuickInvoice(invoiceBeforePayment);
+      // Its prices now count toward the customer's own prices.
+      await recordInvoicePrices({ ...invoiceBeforePayment, status: "sent" });
     }
 
     // Once any payment is recorded the invoice is no longer pending
@@ -126,6 +129,8 @@ export async function markInvoiceAsSent(req: Request, res: Response) {
     await recordReportInvoiceSent(invoice);
     // Sent within minutes of being created: it came from backup stock.
     await takeBackupForQuickInvoice(invoice);
+    // Its prices now count toward the customer's own prices.
+    await recordInvoicePrices(invoice);
     await confirmVisitByActivity(invoice.customer_id, "delivery");
 
     const notified = notify ? await notifyInvoiceSent(access_token, invoice, notify_contact_ids) : false;
@@ -158,6 +163,8 @@ export async function voidInvoice(req: Request, res: Response) {
     await deleteInvoiceTelegramMessage(id);
     // Any backup stock it took goes back.
     await releaseBackupUsage(id);
+    // Its prices no longer count toward the customer's own prices.
+    await forgetInvoicePrices(id);
     const invoice = await ZohoGetInvoiceById(access_token, id);
 
     res.status(200).json({ invoice });

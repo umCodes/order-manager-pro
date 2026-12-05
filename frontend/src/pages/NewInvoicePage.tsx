@@ -9,6 +9,7 @@ import InvoiceLineItemsList from "../components/InvoiceLineItemsList";
 import {
   createInvoice,
   fetchCustomerDraftInvoices,
+  fetchCustomerPrices,
   fetchCustomers,
   fetchInvoiceById,
   fetchItems,
@@ -16,6 +17,7 @@ import {
 } from "../lib/api";
 import { currency } from "../lib/currency";
 import { cartLineItemId, nextCartKey } from "../lib/cart";
+import type { CustomerPrices } from "../lib/customerPrices";
 import type { HeldInvoice } from "../lib/heldInvoice";
 import type {
   CatalogItem,
@@ -29,6 +31,8 @@ import type {
 } from "../types";
 
 const EXCLUDE_MARKER = "###";
+/** No customer selected: everything at the catalog price. */
+const NO_PRICES: CustomerPrices = {};
 
 function cartFromDraftLineItems(lineItems: InvoiceDetailLineItem[], draftId: string): Cart {
   const cart: Cart = {};
@@ -110,11 +114,55 @@ export default function NewInvoicePage({
   const [heldConfirm, setHeldConfirm] = useState<"replace" | "remove" | null>(null);
   const draftsFetchIdRef = useRef(0);
   const draftItemsFetchIdRef = useRef(0);
+  /** The selected customer's own prices (lib/customerPrices.ts); null until loaded or with no customer. */
+  const [loadedPrices, setLoadedPrices] = useState<{ customerId: string; prices: CustomerPrices } | null>(null);
+  const customerPrices: CustomerPrices | null = !selectedContactId
+    ? NO_PRICES
+    : loadedPrices?.customerId === selectedContactId
+      ? loadedPrices.prices
+      : null;
+  /** The prices the cart's lines were last set to, so a later switch only moves lines nobody retyped. */
+  const appliedPricesRef = useRef<CustomerPrices>({});
 
   useEffect(() => {
     fetchCustomers().then(setContacts);
     fetchItems().then(setCatalogItems);
   }, []);
+
+  // The customer's own prices, loaded whenever the customer changes (by picking, resuming or switching mode).
+  useEffect(() => {
+    if (!selectedContactId) return;
+    const customerId = selectedContactId;
+    fetchCustomerPrices(customerId)
+      .catch((): CustomerPrices => ({}))
+      .then((prices) => setLoadedPrices({ customerId, prices }));
+  }, [selectedContactId]);
+
+  // Lines added by hand move to the customer's price: those still at the
+  // catalog price or the previous customer's price. A price typed in by hand,
+  // and lines loaded from a draft, are left as they are. (General items have
+  // no customer price, so they stay at the catalog's.) Runs once per set of prices.
+  useEffect(() => {
+    if (!customerPrices || catalogItems.length === 0 || appliedPricesRef.current === customerPrices) return;
+    const previous = appliedPricesRef.current;
+    appliedPricesRef.current = customerPrices;
+    let changed = false;
+    const next: Cart = {};
+    for (const [key, line] of Object.entries(cart)) {
+      const itemId = cartLineItemId(key, line);
+      const catalogRate = catalogItems.find((i) => i.item_id === itemId)?.rate;
+      const untouched = line.rate === catalogRate || line.rate === previous[itemId]?.rate;
+      const target = customerPrices[itemId]?.rate ?? catalogRate;
+      if (line.fromDraftId === undefined && untouched && target !== undefined && target !== line.rate) {
+        next[key] = { ...line, rate: target };
+        changed = true;
+      } else {
+        next[key] = line;
+      }
+    }
+    if (changed) onCartChange(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [customerPrices, catalogItems, cart]);
 
   const lineItems: InvoiceLineItem[] = useMemo(() => {
     return Object.entries(cart).map(([cartKey, line]) => {
@@ -523,6 +571,7 @@ export default function NewInvoicePage({
         onCommitItem={commitItem}
         onRemoveItem={removeItem}
         onItemsRefreshed={setCatalogItems}
+        customerPrices={customerPrices}
       />
 
       {heldConfirm === "replace" && (

@@ -38,6 +38,8 @@ export type CatalogItem = {
   description: string;
   unit: string;
   rate: number;
+  /** Set when `rate` is the customer's own price: the catalog's price for the item. */
+  catalog_rate?: number;
   /** The item's Zoho Inventory category, or null when it has none. */
   category?: string | null;
 };

@@ -16,6 +16,7 @@ import { deleteCache } from "../../utils/cache.js";
 import { invoiceUpdateReason } from "../../utils/invoiceUpdateReason.js";
 import { sortLineItemsByCategory } from "../../services/lineItemOrder.js";
 import { recordReportDraft, refreshReportInvoice } from "../../services/dailyReport/store.js";
+import { recordInvoicePrices } from "../../services/customerPrices.js";
 
 /**
  * Reschedules an invoice and edits its existing channel message in place, so
@@ -99,8 +100,12 @@ export async function updateInvoiceLineItems(req: Request, res: Response) {
       line_items: zohoLineItems,
       reason: invoiceUpdateReason(reason, "Items updated"),
     });
-    // A sent invoice's total is part of the customer's balance due in the cached list.
-    if (invoice.status !== "draft") deleteCache("customers");
+    // A sent invoice's total is part of the customer's balance due in the cached list,
+    // and its prices count toward the customer's own prices (recounted with the edit).
+    if (invoice.status !== "draft") {
+      deleteCache("customers");
+      await recordInvoicePrices(invoice);
+    }
 
     await refreshReportInvoice(invoice);
     res.status(200).json({ invoice });
@@ -129,8 +134,12 @@ export async function updateInvoiceCustomer(req: Request, res: Response) {
 
     await ZohoUpdateInvoice(access_token, id, { customer_id, reason: invoiceUpdateReason(reason, "Customer changed") });
     const invoice = await ZohoGetInvoiceById(access_token, id);
-    // Moving a sent invoice shifts balance due between two customers in the cached list.
-    if (invoice.status !== "draft") deleteCache("customers");
+    // Moving a sent invoice shifts balance due between two customers in the cached list,
+    // and its prices move to the new customer's own prices.
+    if (invoice.status !== "draft") {
+      deleteCache("customers");
+      await recordInvoicePrices(invoice);
+    }
 
     await refreshReportInvoice(invoice);
     res.status(200).json({ invoice });
@@ -166,6 +175,8 @@ export async function splitInvoice(req: Request, res: Response) {
     );
 
     await refreshReportInvoice(invoice);
+    // A sent invoice trimmed down counts only the lines it still has toward the customer's prices.
+    if (invoice.status !== "draft") await recordInvoicePrices(invoice);
     if (newDraft) {
       await recordReportDraft(newDraft);
       const newDraftTelegramLineItems = excludeInternalLineItems(newDraft.line_items);

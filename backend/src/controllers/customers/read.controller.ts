@@ -3,6 +3,7 @@ import { ZohoGetCustomersCached, ZohoGetCustomerById } from '../../services/zoho
 import { ZohoGetInvoices } from '../../services/zoho/invoices/index.js';
 import { requireAccessToken } from '../../utils/requireAccessToken.js';
 import { getCustomerTransactions as loadCustomerTransactions, TRANSACTION_TYPES, validatePeriod, type TransactionType } from '../../services/customerTransactions.js';
+import { getCustomerPrices } from "../../services/customerPrices.js"
 
 /** Lists all customers, served from the in-memory cache when it's warm. */
 export async function getCustomers(req: Request, res: Response){
@@ -93,6 +94,27 @@ export async function getCustomerTransactions(req: Request, res: Response){
         console.error("Error getting customer transactions:", error)
         res.status(500).json({
             error: error instanceof Error ? error.message : "Internal Server Error"
+        })
+    }
+}
+
+/**
+ * The customer's own price for each item they've been sold, learned from
+ * their sent invoices (see services/customerPrices.ts). Items they've never
+ * been sold aren't listed; those keep the catalog price.
+ */
+export async function getCustomerItemPrices(req: Request, res: Response){
+    const { id } = req.params
+    try {
+        if (!id) {
+            res.status(400).json({ error: "Customer id is required" })
+            return
+        }
+        const prices = await getCustomerPrices(String(id))
+        res.status(200).json({ prices })
+    } catch (error) {
+        res.status(500).json({
+            error: error instanceof Error ? error.message : "Failed to get customer prices"
         })
     }
 }

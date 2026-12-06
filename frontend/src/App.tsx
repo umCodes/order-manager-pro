@@ -14,7 +14,7 @@ import CustomersPage from "./pages/CustomersPage";
 import SettingsPage from "./pages/SettingsPage";
 import ZohoUsageBadge from "./components/ZohoUsageBadge";
 import Layer from "./components/Layer";
-import { backHandlerFor, useHistoryLayers, type HistoryLayer } from "./lib/native/history";
+import { backHandlerFor, useHistoryLayers, useHistoryScreens, type HistoryLayer } from "./lib/native/history";
 import { closeTopWindow, useOpenWindow } from "./lib/native/sheets";
 import { haptic } from "./lib/native/haptics";
 import { loadHeldInvoice, saveHeldInvoice, type HeldInvoice } from "./lib/heldInvoice";
@@ -83,8 +83,12 @@ function App() {
   const invoiceLayer: HistoryLayer | null = selectedInvoiceId
     ? { key: `invoice:${selectedInvoiceId}`, onBack: () => (backHandlerFor("invoice") ?? closeInvoice)() }
     : null;
+  // Full screens pages open inside themselves (a WhatsApp chat, ...), see useHistoryScreen.
+  const screens = useHistoryScreens();
   const layers = [
+    ...screens.filter((screen) => screen.level === "tab"),
     ...(isCustomerOnTop ? [invoiceLayer, customerLayer] : [customerLayer, invoiceLayer]),
+    ...screens.filter((screen) => screen.level === "top"),
     isSettingsOpen ? { key: "settings", onBack: () => setIsSettingsOpen(false) } : null,
     isWindowOpen ? { key: "window", onBack: () => closeTopWindow() } : null,
   ].filter((layer): layer is HistoryLayer => !!layer);

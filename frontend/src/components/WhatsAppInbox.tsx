@@ -31,6 +31,7 @@ import WhatsAppTemplates, { SendTemplateModal, SentTemplate } from "./WhatsAppTe
 import SaveWhatsAppContactModal from "./SaveWhatsAppContactModal";
 import FilterChip from "./FilterChip";
 import Skeleton from "./Skeleton";
+import { useHistoryScreen, type HistoryScreenLevel } from "../lib/native/history";
 
 /** Viewport shrinkage beyond this many px is taken to mean the on-screen keyboard is open. */
 const KEYBOARD_THRESHOLD_PX = 120;
@@ -538,12 +539,17 @@ export function ChatView({
   chat,
   onBack,
   onContactChange,
+  historyLevel = "tab",
 }: {
   chat: WhatsAppChat;
   onBack: () => void;
   /** After saving the number to the contact list (with its new entry), or removing it (undefined). */
   onContactChange: (chat: WhatsAppChat | undefined) => void;
+  /** "top" when opened over a customer's page rather than from the Messages tab (see useHistoryScreen). */
+  historyLevel?: HistoryScreenLevel;
 }) {
+  // A screen of its own, so the phone's back button closes the chat (and not the app or the page under it).
+  useHistoryScreen("wa-chat", historyLevel, onBack);
   // This device's copy shows instantly; opening the chat then refreshes it.
   const [conversation, setConversation] = useState<WhatsAppConversation | null>(() => loadStoredConversation(chat.phone));
   const [loadError, setLoadError] = useState<string | null>(null);

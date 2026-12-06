@@ -21,6 +21,7 @@ import FilterChip from "./FilterChip";
 import SortRow from "./SortRow";
 import { useSortState, type SortDirection } from "../hooks/useSortState";
 import ConfirmModal from "./ConfirmModal";
+import { useHistoryScreen } from "../lib/native/history";
 
 /** The WhatsApp languages new templates are registered in. */
 const LANGUAGES = [
@@ -326,6 +327,8 @@ export default function WhatsAppTemplates({
   /** After sending, with the contact it went to (the inbox opens that chat). */
   onSent: (chat: WhatsAppChat) => void;
 }) {
+  // A screen of its own, so the phone's back button returns to the chats.
+  useHistoryScreen("wa-templates", "tab", onBack);
   const [templates, setTemplates] = useState<WhatsAppTemplate[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   // The form's starting point: blank, or a copy of an existing template.
@@ -954,6 +957,8 @@ function CreateTemplateForm({
   onCancel: () => void;
   onCreated: (name: string, status: string) => void;
 }) {
+  // Back returns to the templates list, as Cancel does.
+  useHistoryScreen("wa-template-form", "tab", onCancel);
   const [initial] = useState<Draft>(() => (source ? draftFrom(source) : BLANK_DRAFT));
   // The name is its language prefix (am_/ar_/en_) plus the rest, typed separately.
   const [namePrefix, setNamePrefix] = useState<NamePrefix>(

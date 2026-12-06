@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 
 /**
  * Makes the phone's back button / back gesture work inside the app. The app
@@ -95,4 +95,52 @@ export function useBackHandler(key: string, handler: () => void) {
 
 export function backHandlerFor(key: string) {
   return backHandlers.get(key);
+}
+
+/**
+ * Full screens a page opens inside itself (not one of App's own layers),
+ * like a WhatsApp chat or the templates screen. Without an entry of their
+ * own, "back" on one of these went past the app's history: on the Messages
+ * tab that left the app (a home-screen app closes, and opens again fresh on
+ * the first tab), and from a customer it closed the whole customer page.
+ *
+ * A screen is open while the component calling useHistoryScreen is mounted.
+ * App adds them to its layers: "tab" ones (opened from a tab's own page)
+ * under the invoice/customer layers, "top" ones (opened over one of those,
+ * e.g. a chat from a customer) above them.
+ */
+export type HistoryScreenLevel = "tab" | "top";
+type HistoryScreen = HistoryLayer & { id: number; level: HistoryScreenLevel };
+
+let screens: HistoryScreen[] = [];
+let nextScreenId = 1;
+const screenListeners = new Set<() => void>();
+
+function setScreens(next: HistoryScreen[]) {
+  screens = next;
+  screenListeners.forEach((listener) => listener());
+}
+
+export function useHistoryScreen(key: string, level: HistoryScreenLevel, onBack: () => void) {
+  const ref = useRef(onBack);
+  useLayoutEffect(() => {
+    ref.current = onBack;
+  });
+  useEffect(() => {
+    const id = nextScreenId++;
+    setScreens([...screens, { id, key, level, onBack: () => ref.current() }]);
+    return () => setScreens(screens.filter((screen) => screen.id !== id));
+  }, [key, level]);
+}
+
+function subscribeScreens(listener: () => void) {
+  screenListeners.add(listener);
+  return () => {
+    screenListeners.delete(listener);
+  };
+}
+
+/** App: the open screens, oldest first. */
+export function useHistoryScreens(): readonly HistoryScreen[] {
+  return useSyncExternalStore(subscribeScreens, () => screens);
 }

@@ -825,7 +825,12 @@ function CustomerDetailsView({ customerId, onBack, onSelectInvoice }: Props) {
       {/* On top of everything, like the Messages tab's own chat view. */}
       {openChat &&
         createPortal(
-          <ChatView chat={openChat} onBack={() => setOpenChat(null)} onContactChange={(updated) => updated && setOpenChat(updated)} />,
+          <ChatView
+            chat={openChat}
+            historyLevel="top"
+            onBack={() => setOpenChat(null)}
+            onContactChange={(updated) => updated && setOpenChat(updated)}
+          />,
           document.body,
         )}
     </div>

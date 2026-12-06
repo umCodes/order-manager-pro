@@ -9,44 +9,76 @@ import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react"
  * App reports its layers, top last, on every render (useHistoryLayers); the
  * history is kept in step with them: a layer opened pushes an entry, a layer
  * closed by the app's own buttons goes back over its entry (that popstate is
- * skipped). A popstate the app didn't cause is the user going back: the top
- * layer's onBack runs — which may refuse (e.g. "Unsaved changes?"), and then
- * the entry is simply pushed again.
+ * the app's own). A popstate the app didn't cause is the user going back:
+ * the top layer's onBack runs — which may refuse (e.g. "Unsaved changes?"),
+ * and then the entry is simply pushed again.
+ *
+ * How deep the app is comes from the entry the browser is actually on (its
+ * state's appLayer), not from a count kept on the side, and nothing new is
+ * pushed while the app's own "go back" is still on its way: going back is
+ * asynchronous, so a screen closing and another opening at the same moment
+ * used to push the new entry first and then step back over it. The app then
+ * thought a screen had an entry that was gone, and the next back (or closing
+ * a screen) went one step too far, out of the app, which reopens on the first
+ * tab.
  */
 
 export type HistoryLayer = { key: string; onBack: () => void };
 
-let depth = 0;
-let skip = 0;
 let currentLayers: () => HistoryLayer[] = () => [];
 let installed = false;
+/** The appLayer of the entry the app started on (non-zero after a reload part-way in). */
+let base = 0;
+/** Set while the app's own history.go is on its way (cleared by its popstate, or a fallback timer). */
+let ownBackTimer: number | null = null;
+
+function entryLayer() {
+  const layer = (history.state as { appLayer?: unknown } | null)?.appLayer;
+  return typeof layer === "number" ? layer : 0;
+}
+
+/** How many layers the browser's current entry stands for. */
+function depthNow() {
+  return Math.max(0, entryLayer() - base);
+}
+
+function finishOwnBack() {
+  if (ownBackTimer !== null) window.clearTimeout(ownBackTimer);
+  ownBackTimer = null;
+}
 
 function sync() {
+  // The app's own back hasn't landed yet: its popstate syncs again.
+  if (ownBackTimer !== null) return;
   const wanted = currentLayers().length;
+  let depth = depthNow();
   if (wanted > depth) {
     while (depth < wanted) {
       depth += 1;
-      history.pushState({ appLayer: depth }, "");
+      history.pushState({ appLayer: base + depth }, "");
     }
   } else if (wanted < depth) {
-    const steps = depth - wanted;
-    depth = wanted;
-    skip += 1;
-    history.go(-steps);
+    // Should its popstate never come, carry on from wherever the browser is.
+    ownBackTimer = window.setTimeout(() => {
+      ownBackTimer = null;
+      sync();
+    }, 1000);
+    history.go(wanted - depth);
   }
 }
 
 function install() {
   if (installed) return;
   installed = true;
+  base = entryLayer();
   window.addEventListener("popstate", () => {
-    if (skip > 0) {
-      skip -= 1;
+    if (ownBackTimer !== null) {
+      finishOwnBack();
+      sync();
       return;
     }
-    depth = Math.max(0, depth - 1);
     const layers = currentLayers();
-    layers[layers.length - 1]?.onBack();
+    if (layers.length > depthNow()) layers[layers.length - 1]?.onBack();
     // The layer may not have closed (a prompt opened instead): put its entry back.
     window.setTimeout(sync, 60);
   });
@@ -70,7 +102,7 @@ export function useHistoryLayers(layers: HistoryLayer[]) {
 
 /** Goes back exactly as the phone's back button would (used by the edge swipe). */
 export function requestBack() {
-  if (depth > 0) history.back();
+  if (depthNow() > 0) history.back();
 }
 
 /**

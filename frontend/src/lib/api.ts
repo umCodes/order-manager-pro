@@ -1043,13 +1043,19 @@ export async function splitInvoiceToSelectedItems(
   invoiceId: string,
   selectedLineItemIds: string[],
   createNewDraft: boolean,
+  /** YYYY-MM-DD day for the new draft; the server uses today when left out. */
+  newDraftDate?: string,
 ): Promise<InvoiceDetail> {
   const response = await apiFetch(`${API_BASE_URL}/api/invoices/${invoiceId}/split`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ selected_line_item_ids: selectedLineItemIds, create_new_draft: createNewDraft }),
+    body: JSON.stringify({
+      selected_line_item_ids: selectedLineItemIds,
+      create_new_draft: createNewDraft,
+      ...(newDraftDate ? { new_draft_date: newDraftDate } : {}),
+    }),
   });
 
   if (!response.ok) {

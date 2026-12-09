@@ -500,9 +500,9 @@ function InvoiceDetailsView({ invoiceId, onBack, onSelectCustomer }: Props) {
     .reduce((sum, item) => sum + item.item_total, 0);
 
   /** Trims this invoice down to the selected items, optionally splitting the rest into a new draft first. */
-  function splitToSelection(createNewDraft: boolean): Promise<void> {
+  function splitToSelection(createNewDraft: boolean, newDraftDate?: string): Promise<void> {
     if (!invoice) return Promise.resolve();
-    return splitInvoiceToSelectedItems(invoice.invoice_id, Array.from(selectedItemIds), createNewDraft).then(
+    return splitInvoiceToSelectedItems(invoice.invoice_id, Array.from(selectedItemIds), createNewDraft, newDraftDate).then(
       (splitInvoice) => {
         setInvoice(splitInvoice);
         setSelectedItemIds(new Set());
@@ -783,10 +783,10 @@ function InvoiceDetailsView({ invoiceId, onBack, onSelectCustomer }: Props) {
     runSendOnWhatsApp(primaryId ? [primaryId] : undefined);
   }
 
-  function handleSplitConfirm(createNewDraft: boolean) {
+  function handleSplitConfirm(createNewDraft: boolean, newDraftDate?: string) {
     setIsMarkingSent(true);
     setActionError(null);
-    splitToSelection(createNewDraft)
+    splitToSelection(createNewDraft, newDraftDate)
       .then(() => {
         setIsSplitConfirmOpen(false);
         setIsMarkingSent(false);
@@ -1298,9 +1298,10 @@ function InvoiceDetailsView({ invoiceId, onBack, onSelectCustomer }: Props) {
         <SplitConfirmModal
           selectedCount={selectedItemIds.size}
           totalCount={invoice.line_items.length}
+          scheduleOptions={scheduleOptions}
           isSaving={isMarkingSent}
           error={actionError}
-          onSplitAndContinue={() => handleSplitConfirm(true)}
+          onSplitAndContinue={(date) => handleSplitConfirm(true, date)}
           onDropAndContinue={() => handleSplitConfirm(false)}
           onCancel={() => setIsSplitConfirmOpen(false)}
         />

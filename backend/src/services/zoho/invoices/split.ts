@@ -10,14 +10,16 @@ import { ZohoCreateInvoice, ZohoUpdateInvoice } from "./mutations.js"
  * trimmed original invoice and the new draft, if one was created. No-op
  * (besides re-fetching) if every line item is selected.
  *
- * The new draft is dated today (business timezone), not the original
- * invoice's date — it's a freshly created invoice, not a continuation.
+ * The new draft is dated `newDraftDate` (YYYY-MM-DD) when given, else today
+ * (business timezone) — never the original invoice's date: it's a freshly
+ * created invoice, not a continuation.
  */
 export async function splitInvoiceToSelectedItems(
     headers: string,
     invoiceId: string,
     selectedLineItemIds: string[],
     createNewDraft: boolean,
+    newDraftDate?: string,
 ) {
     try {
         const invoice = await ZohoGetInvoiceById(headers, invoiceId)
@@ -41,7 +43,7 @@ export async function splitInvoiceToSelectedItems(
         if (createNewDraft) {
             newDraft = await ZohoCreateInvoice(headers, {
                 customer_id: invoice.customer_id,
-                date: todayInBusinessTimezone(),
+                date: newDraftDate || todayInBusinessTimezone(),
                 due_date: await newInvoiceDueDate(),
                 line_items: remainingItems.map(toLineItemPayload),
             })

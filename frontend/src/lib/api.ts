@@ -789,17 +789,40 @@ export function saveCustomerLocation(
   );
 }
 
-export type CustomerLocationCheck =
+type DistrictAndStreet = { district: string; street: string };
+
+/**
+ * Set when the customer's written district differs from the map's official
+ * district at their saved pin: what's written now, and the map's district and
+ * street ("" for what the map doesn't know).
+ */
+export type AddressMismatch = { current: DistrictAndStreet; map: DistrictAndStreet };
+
+export type CustomerLocationCheck = (
   | { status: "missing" }
   | { status: "same" | "different"; distance_m: number; location_link: string }
-  | { status: "unreadable"; location_link: string };
+  | { status: "unreadable"; location_link: string }
+  | { status: "not_compared"; location_link?: string }
+) & { address?: AddressMismatch };
 
-/** Compares where the phone is now with the customer's saved map location (reads only). */
+/**
+ * Compares where the phone is now with the customer's saved map location,
+ * and their district with the map's official one at that location (reads
+ * only). Without a position, only the district is checked (`status: "not_compared"`).
+ */
 export function checkCustomerLocation(
   customerId: string,
-  position: { lat: number; lng: number; accuracy?: number },
+  position?: { lat: number; lng: number; accuracy?: number },
 ): Promise<CustomerLocationCheck> {
-  return postJson(`${API_BASE_URL}/api/customers/${customerId}/location/check`, "POST", position, "Failed to check the location");
+  return postJson(`${API_BASE_URL}/api/customers/${customerId}/location/check`, "POST", position ?? {}, "Failed to check the location");
+}
+
+/**
+ * Puts the map's district and street (read again on the server from the
+ * customer's saved pin) in place of the written ones; city and map link stay.
+ */
+export function applyMapAddress(customerId: string): Promise<{ before: DistrictAndStreet; after: DistrictAndStreet }> {
+  return postJson(`${API_BASE_URL}/api/customers/${customerId}/address/from-map`, "POST", {}, "Failed to update the address");
 }
 
 export type DailyReportDays = {
@@ -1846,8 +1869,15 @@ export async function saveInvoiceDueSetting(setting: InvoiceDueSetting): Promise
   return result.selected;
 }
 
-/** Street, district and city in English for a point (OpenStreetMap, through the backend); empty when unknown. */
-export async function reverseGeocode(lat: number, lng: number): Promise<{ street: string; district: string; city: string; display: string }> {
+/**
+ * Street, district and city in English for a point (OpenStreetMap, through
+ * the backend); empty when unknown. `official_district` is the map's official
+ * district name there (its district boundaries), the one customers' districts follow.
+ */
+export async function reverseGeocode(
+  lat: number,
+  lng: number,
+): Promise<{ street: string; district: string; city: string; display: string; official_district?: string }> {
   const query = new URLSearchParams({ lat: String(lat), lng: String(lng) }).toString();
   const response = await apiFetch(`${API_BASE_URL}/api/geocode/reverse?${query}`);
   if (!response.ok) {

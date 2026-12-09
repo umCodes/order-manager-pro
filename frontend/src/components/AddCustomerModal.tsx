@@ -144,9 +144,10 @@ function SheetContent({ customer, onClose, onSaved }: SheetContentProps) {
             setStreet(found.street);
             filled.push("street");
           }
-          if (found.district && !district.trim()) {
-            // In the dropdown's own spelling when one is close enough, never with the word "District".
-            setDistrict(matchDistrict(found.district, districtOptions.length ? districtOptions : RIYADH_DISTRICTS));
+          if ((found.official_district || found.district) && !district.trim()) {
+            // The map's official district name (districts follow the map's naming); without one,
+            // the closest name in the dropdown, never with the word "District".
+            setDistrict(found.official_district || matchDistrict(found.district, districtOptions.length ? districtOptions : RIYADH_DISTRICTS));
             filled.push("district");
           }
           const matchedCity = found.city ? matchSaudiCity(found.city) : null;

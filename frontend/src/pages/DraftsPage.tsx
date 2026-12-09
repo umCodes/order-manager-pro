@@ -29,6 +29,7 @@ import DayGroupHeader from "../components/DayGroupHeader";
 import PreparationBadge from "../components/PreparationBadge";
 import type { DraftInvoice, PreparationStatus } from "../types";
 import Skeleton from "../components/Skeleton";
+import VisitsStrip from "../components/VisitsStrip";
 
 type SortKey = "invoice_number" | "customer" | "total" | "scheduled";
 type DraftSortKey = Extract<SortKey, "invoice_number" | "customer">;
@@ -87,8 +88,11 @@ function sortInvoices(list: DraftInvoice[], sortKey: SortKey, direction: 1 | -1)
  */
 export default function DraftsPage({
   onSelectInvoice,
+  onSelectCustomer,
 }: {
   onSelectInvoice: (invoiceId: string) => void;
+  /** Opens a customer's page (from the visits strip). */
+  onSelectCustomer?: (customerId: string) => void;
 }) {
   const [viewMode, setViewMode] = useState<ViewMode>("drafts");
   const [drafts, setDrafts] = useState<DraftInvoice[]>([]);
@@ -238,6 +242,8 @@ export default function DraftsPage({
 
       {viewMode === "drafts" ? (
         <>
+          <VisitsStrip onSelectCustomer={onSelectCustomer} />
+
           {todayEstimate && (
             // Today's total includes past-due drafts (they're shown under
             // today), with that share called out in brackets.

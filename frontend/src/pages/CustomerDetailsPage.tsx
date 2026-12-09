@@ -35,6 +35,7 @@ import PaymentModal from "../components/PaymentModal";
 import PaymentChangeModal from "../components/PaymentChangeModal";
 import VisitButton from "../components/VisitButton";
 import { refreshVisits } from "../lib/visits";
+import { offerCustomerLocation } from "../lib/locationOffer";
 import AddCustomerModal from "../components/AddCustomerModal";
 import ContactCard from "../components/ContactCard";
 import AddContactModal from "../components/AddContactModal";
@@ -166,7 +167,10 @@ function CustomerDetailsView({ customerId, onBack, onSelectInvoice }: Props) {
       .then((result) => {
         setIsPaymentModalOpen(false);
         // A discount on its own isn't a payment the customer made.
-        if (amount > 0) refreshVisits();
+        if (amount > 0) {
+          refreshVisits();
+          offerCustomerLocation(customer);
+        }
         setPaymentsVersion((v) => v + 1);
         if (result.discounts?.length) {
           setDiscountSummary(

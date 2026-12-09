@@ -203,7 +203,8 @@ export async function ZohoSetCustomerStatus(headers: string, customerId: string,
  * parts it's missing (e.g. looked up from the same position), in which case
  * city and district are enough. With `onlyIfMissing`, a customer who already
  * has a map link is left alone (the save is refused), so a stale prompt can't
- * overwrite one.
+ * overwrite one. Returns the updated contact and the link it had before (so
+ * a replaced location can be put back).
  */
 export async function ZohoSetCustomerLocationLink(
     headers: string,
@@ -233,5 +234,5 @@ export async function ZohoSetCustomerLocationLink(
         custom_fields: [{ customfield_id: ADDRESS_CUSTOMFIELD_ID, value: formatAddress({ ...address, location_link: locationLink }) }],
     })
     if (response.code !== 0) throw new Error(response.message || "Zoho rejected the location update")
-    return response.contact
+    return { contact: response.contact, previousLink: stored?.location_link?.trim() || null }
 }

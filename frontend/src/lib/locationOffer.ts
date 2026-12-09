@@ -4,17 +4,26 @@ import { parseAddress } from "./address";
 import { businessDayKey } from "./businessTime";
 
 /**
- * After a payment, a sent invoice or a return for a customer with no map
- * location, the app offers to save where the phone is now as theirs. Any page
- * calls `offerCustomerLocation`; the one <LocationOffer /> in the app root
- * shows the window. A customer is offered at most once a business day on this
- * phone (saved, or "Not now"), so a payment and a sent invoice at the same
- * stop ask only once.
+ * After a payment, a sent invoice or a return, the app checks where the phone
+ * is against the customer's map location:
+ * - no location yet: it offers to save where the phone is now as theirs;
+ * - a saved location: it checks quietly, and only when the phone is somewhere
+ *   else does it ask whether to replace the saved one. When it's the same
+ *   place (or the phone can't tell), nothing shows.
+ * Any page calls `offerCustomerLocation`; the one <LocationOffer /> in the
+ * app root does the rest. A customer is checked at most once a business day
+ * on this phone, so a payment and a sent invoice at the same stop ask once.
  */
 
 export type LocationOfferCustomer = CustomFieldsHolder & { contact_id: string; contact_name?: string; company_name?: string };
 
-type OfferState = { customerId: string; customerName: string; hasAddress: boolean } | null;
+type OfferState = {
+  customerId: string;
+  customerName: string;
+  hasAddress: boolean;
+  /** "missing": no map location, so the window shows at once; "existing": checked quietly first. */
+  kind: "missing" | "existing";
+} | null;
 
 const HANDLED_KEY = "locationOffer.handled";
 
@@ -55,20 +64,20 @@ function markHandled(customerId: string) {
   }
 }
 
-/** Offers to save a map location for this customer, if they have none and weren't offered today. */
+/** Checks this customer's map location against the phone's, unless already checked today. */
 export function offerCustomerLocation(customer: LocationOfferCustomer | null | undefined) {
   if (!customer?.contact_id || current) return;
-  const address = parseAddress(getRawContactAddress(customer));
-  if (address.locationLink.trim()) return;
   if (readHandled().has(customer.contact_id)) return;
+  const address = parseAddress(getRawContactAddress(customer));
   setCurrent({
     customerId: customer.contact_id,
     customerName: customer.contact_name || customer.company_name || "This customer",
     hasAddress: !!(address.city && address.district && address.street),
+    kind: address.locationLink.trim() ? "existing" : "missing",
   });
 }
 
-/** Closes the offer; it won't come back for this customer today. */
+/** Closes the offer (or ends the quiet check); it won't come back for this customer today. */
 export function closeLocationOffer(saved: boolean) {
   if (!current) return;
   const { customerId } = current;

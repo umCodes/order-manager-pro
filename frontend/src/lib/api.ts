@@ -766,21 +766,40 @@ export function markCustomerVisited(
 
 /** Saves a phone position as the customer's map location (on their address). */
 /**
- * Saves a point as the customer's map location. `onlyIfMissing` (the offer
- * after a payment, sent invoice or return) is refused when the customer
- * already has one, and fills an address they don't have from the same point.
+ * Saves a point as the customer's map location. `onlyIfMissing` (a customer
+ * with none) is refused when the customer already has one, and fills an
+ * address they don't have from the same point. `replace` overwrites the saved
+ * location (sent with the server's required confirmation); the old link comes
+ * back as `previous_link`.
  */
 export function saveCustomerLocation(
   customerId: string,
   position: { lat: number; lng: number },
-  options: { onlyIfMissing?: boolean } = {},
-): Promise<{ location_link: string }> {
+  options: { onlyIfMissing?: boolean; replace?: boolean } = {},
+): Promise<{ location_link: string; previous_link?: string | null }> {
   return postJson(
     `${API_BASE_URL}/api/customers/${customerId}/location`,
     "POST",
-    { ...position, ...(options.onlyIfMissing ? { only_if_missing: true } : {}) },
+    {
+      ...position,
+      ...(options.onlyIfMissing ? { only_if_missing: true } : {}),
+      ...(options.replace ? { replace: true, confirm: "replace" } : {}),
+    },
     "Failed to save the location",
   );
+}
+
+export type CustomerLocationCheck =
+  | { status: "missing" }
+  | { status: "same" | "different"; distance_m: number; location_link: string }
+  | { status: "unreadable"; location_link: string };
+
+/** Compares where the phone is now with the customer's saved map location (reads only). */
+export function checkCustomerLocation(
+  customerId: string,
+  position: { lat: number; lng: number; accuracy?: number },
+): Promise<CustomerLocationCheck> {
+  return postJson(`${API_BASE_URL}/api/customers/${customerId}/location/check`, "POST", position, "Failed to check the location");
 }
 
 export type DailyReportDays = {

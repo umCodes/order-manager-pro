@@ -9,7 +9,11 @@ import { businessDayKey } from "./businessTime";
  * - no location yet: it offers to save where the phone is now as theirs;
  * - a saved location: it checks quietly, and only when the phone is somewhere
  *   else does it ask whether to replace the saved one. When it's the same
- *   place (or the phone can't tell), nothing shows.
+ *   place (or the phone can't tell), nothing shows — unless the district
+ *   written on the customer isn't the map's official one at their pin; then
+ *   it offers to put the map's district and street in place of the written ones.
+ * Saving or replacing a location also sets the district and street to the
+ * map's for the new spot.
  * Any page calls `offerCustomerLocation`; the one <LocationOffer /> in the
  * app root does the rest. A customer is checked at most once a business day
  * on this phone, so a payment and a sent invoice at the same stop ask once.
@@ -21,6 +25,8 @@ type OfferState = {
   customerId: string;
   customerName: string;
   hasAddress: boolean;
+  /** The district written on the customer now ("" if none). */
+  district: string;
   /** "missing": no map location, so the window shows at once; "existing": checked quietly first. */
   kind: "missing" | "existing";
 } | null;
@@ -73,6 +79,7 @@ export function offerCustomerLocation(customer: LocationOfferCustomer | null | u
     customerId: customer.contact_id,
     customerName: customer.contact_name || customer.company_name || "This customer",
     hasAddress: !!(address.city && address.district && address.street),
+    district: address.district,
     kind: address.locationLink.trim() ? "existing" : "missing",
   });
 }

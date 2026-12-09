@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { checkCustomerLocation, deleteCustomerVisit, getVisits, markCustomerVisited, putCustomerVisit, saveCustomerLocation } from "../controllers/visits.controller.js";
+import { checkCustomerLocation, deleteCustomerVisit, setCustomerAddressFromMap, getVisits, markCustomerVisited, putCustomerVisit, saveCustomerLocation } from "../controllers/visits.controller.js";
 
 export const visitsRouter = Router();
 
@@ -9,3 +9,4 @@ visitsRouter.delete('/customers/:id/visit', deleteCustomerVisit);
 visitsRouter.post('/customers/:id/visit/done', markCustomerVisited);
 visitsRouter.post('/customers/:id/location', saveCustomerLocation);
 visitsRouter.post('/customers/:id/location/check', checkCustomerLocation);
+visitsRouter.post('/customers/:id/address/from-map', setCustomerAddressFromMap);

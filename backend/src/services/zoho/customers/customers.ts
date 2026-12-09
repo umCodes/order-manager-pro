@@ -210,7 +210,7 @@ export async function ZohoSetCustomerLocationLink(
     headers: string,
     customerId: string,
     locationLink: string,
-    options: { fallback?: Partial<CustomerAddress>; onlyIfMissing?: boolean } = {},
+    options: { fallback?: Partial<CustomerAddress>; onlyIfMissing?: boolean; fromMap?: { district?: string; street?: string } } = {},
 ) {
     if (!ADDRESS_CUSTOMFIELD_ID) throw new Error("The address custom field isn't set up")
     const contact = await ZohoGetCustomerById(headers, customerId)
@@ -223,8 +223,9 @@ export async function ZohoSetCustomerLocationLink(
     const fallback = options.fallback
     const address = {
         city: stored?.city || clean(fallback?.city),
-        district: stored?.district || clean(fallback?.district),
-        street: stored?.street || clean(fallback?.street),
+        // The map's district and street for the new point, when known, replace the written ones.
+        district: clean(options.fromMap?.district) || stored?.district || clean(fallback?.district),
+        street: clean(options.fromMap?.street) || stored?.street || clean(fallback?.street),
     }
     if (fallback ? !address.city || !address.district : !address.city || !address.district || !address.street) {
         throw new Error("Add the customer's address (city, district, street) first")
@@ -235,4 +236,25 @@ export async function ZohoSetCustomerLocationLink(
     })
     if (response.code !== 0) throw new Error(response.message || "Zoho rejected the location update")
     return { contact: response.contact, previousLink: stored?.location_link?.trim() || null }
+}
+
+/**
+ * Puts the map's district and street (for the customer's own saved pin) in
+ * place of the written ones, keeping the city, the map link and everything
+ * else about the customer. Parts the map doesn't know are left as they are.
+ * Returns the address before and after.
+ */
+export async function ZohoSetCustomerAddressFromMap(headers: string, customerId: string, fromMap: { district: string; street: string }) {
+    if (!ADDRESS_CUSTOMFIELD_ID) throw new Error("The address custom field isn't set up")
+    const clean = (value: string) => value.replace(/,/g, " ").replace(/\s+/g, " ").trim()
+    const contact = await ZohoGetCustomerById(headers, customerId)
+    const stored = getContactAddress(contact)
+    if (!stored?.city) throw new Error("This customer has no address to update")
+    const next = { ...stored, district: clean(fromMap.district) || stored.district, street: clean(fromMap.street) || stored.street }
+    const response = await ZohoApi(`contacts/${customerId}`, headers, "PUT", {
+        contact_name: contact.contact_name,
+        custom_fields: [{ customfield_id: ADDRESS_CUSTOMFIELD_ID, value: formatAddress(next) }],
+    })
+    if (response.code !== 0) throw new Error(response.message || "Zoho rejected the address update")
+    return { contact: response.contact, before: stored, after: next }
 }

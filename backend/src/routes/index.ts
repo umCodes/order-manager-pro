@@ -8,6 +8,7 @@ import { settingsRouter } from "./settings.routes.js";
 import { reportsRouter } from "./reports.routes.js";
 import { visitsRouter } from "./visits.routes.js";
 import { geocodeRouter } from "./geocode.routes.js";
+import { expensesRouter } from "./expenses.routes.js";
 
 export { waWebhookRouter } from "./wa-webhook.routes.js";
 
@@ -27,4 +28,5 @@ export const apiRouters = [
     reportsRouter,
     visitsRouter,
     geocodeRouter,
+    expensesRouter,
 ];

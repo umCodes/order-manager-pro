@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Settings } from "lucide-react";
+import { Receipt, Settings } from "lucide-react";
 import "./App.css";
 import TabBar from "./components/TabBar";
 import { startUnreadWatcher } from "./lib/unread";
@@ -13,6 +13,7 @@ import LocationOffer from "./components/LocationOffer";
 import ItemsPage from "./pages/ItemsPage";
 import CustomersPage from "./pages/CustomersPage";
 import SettingsPage from "./pages/SettingsPage";
+import ExpensesPage from "./pages/ExpensesPage";
 import ZohoUsageBadge from "./components/ZohoUsageBadge";
 import Layer from "./components/Layer";
 import { backHandlerFor, useHistoryLayers, type HistoryLayer } from "./lib/native/history";
@@ -31,7 +32,8 @@ import type { Cart, InvoiceMode, ScheduledDate, TabKey } from "./types";
  * stacked by z-index: normally the invoice is on top (opened from a
  * customer's detail view), but a customer opened from an invoice goes above
  * it, so going back from the customer returns to that invoice. Settings,
- * opened from the gear in the header, overlays everything.
+ * opened from the gear in the header, overlays everything, as does Expenses
+ * (the Expense button beside it, one tap away from every tab).
  *
  * It behaves like a native app: each overlay is a Layer that slides in and
  * out (and on iPhone follows a swipe from the left edge), the tabs sit back
@@ -49,6 +51,7 @@ function App() {
   const [invoiceMode, setInvoiceMode] = useState<InvoiceMode>("new");
   const [invoiceDraftId, setInvoiceDraftId] = useState<string | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isExpensesOpen, setIsExpensesOpen] = useState(false);
   const [heldInvoice, setHeldInvoice] = useState<HeldInvoice | null>(loadHeldInvoice);
 
   function changeHeldInvoice(invoice: HeldInvoice | null) {
@@ -87,6 +90,7 @@ function App() {
   const layers = [
     ...(isCustomerOnTop ? [invoiceLayer, customerLayer] : [customerLayer, invoiceLayer]),
     isSettingsOpen ? { key: "settings", onBack: () => setIsSettingsOpen(false) } : null,
+    isExpensesOpen ? { key: "expenses", onBack: () => setIsExpensesOpen(false) } : null,
     isWindowOpen ? { key: "window", onBack: () => closeTopWindow() } : null,
   ].filter((layer): layer is HistoryLayer => !!layer);
   useHistoryLayers(layers);
@@ -97,6 +101,7 @@ function App() {
       key === "customer" ? !!selectedCustomerId : !!selectedInvoiceId,
     ),
     ...(isSettingsOpen ? ["settings"] : []),
+    ...(isExpensesOpen ? ["expenses"] : []),
   ];
   const isCovered = (key: string) => screenOrder.indexOf(key) >= 0 && screenOrder.indexOf(key) < screenOrder.length - 1;
 
@@ -129,6 +134,16 @@ function App() {
         <span className="app-header__title">Order Manager Pro</span>
         <div className="app-header__actions">
           <ZohoUsageBadge refreshKey={activeTab} />
+          <button
+            type="button"
+            className="app-header__expense"
+            aria-label="Expenses"
+            title="Expenses"
+            onClick={() => setIsExpensesOpen(true)}
+          >
+            <Receipt size={16} />
+            <span>Expense</span>
+          </button>
           <button
             type="button"
             className="app-header__settings"
@@ -178,6 +193,10 @@ function App() {
 
       <Layer open={isSettingsOpen} level="settings">
         <SettingsPage onBack={() => setIsSettingsOpen(false)} />
+      </Layer>
+
+      <Layer open={isExpensesOpen} level="settings">
+        <ExpensesPage onBack={() => setIsExpensesOpen(false)} />
       </Layer>
 
       <LocationOffer />

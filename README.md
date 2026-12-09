@@ -149,5 +149,14 @@ All routes are mounted under `/api`.
 - `POST /customers/:id/location` — `{ lat, lng }` → saves a phone position as the customer's map link (on their existing address)
 - `GET /geocode/reverse?lat=&lng=` — `{ street, district, city }` in English for a point, from OpenStreetMap's Nominatim (free, no key; cached a month in Redis) — for the customer form's "Use my location", which also sets the Google Maps link to that point
 
+**Expenses** (`backend/src/routes/expenses.routes.ts`) — recorded in Zoho Invoice; opened in the app from the **Expense** button in the header (next to Settings), so it's one tap away from every tab. An expense is an amount, a type (Zoho's expense category, `account_id`), an optional note and a receipt photo; new ones are dated today (the business day). Photos are shrunk in the browser to a JPEG of at most 1600 px a side before upload. Saving, changing and deleting each go through a confirmation that says what will happen, with the "load then shoot" button
+- `GET /expenses?days=30` — the last `days` days' expenses (1–365), newest first
+- `GET /expenses/categories?refresh=1` — the types to choose from: Zoho's expense accounts (chart of accounts, else expense categories, else the types used on the past year's expenses); cached an hour
+- `POST /expenses?amount=&account_id=&description=` — receipt as the raw body (`application/octet-stream`, `X-File-Type`; JPEG/PNG/GIF/BMP/PDF, 5 MB max). Both or neither: if Zoho won't take the receipt, the expense just created is deleted again
+- `PUT /expenses/:id` — `{ amount, account_id, description? }`; the date stays
+- `POST /expenses/:id/receipt` — replace the receipt (raw body, as above)
+- `GET /expenses/:id/receipt` — the receipt file, from Zoho
+- `DELETE /expenses/:id` — needs `{ confirm: "delete" }`; can't be undone
+
 **Usage**
 - `GET /zoho-usage` — today's Zoho API request count

@@ -1,4 +1,4 @@
-import type { BackupList, BackupMissingItem, CatalogItem, Contact, CustomerPayment, DraftInvoice, DraftLineItemSummary, InvoiceDetail, OrderPreparation } from "../types";
+import type { BackupList, Expense, ExpenseCategory, BackupMissingItem, CatalogItem, Contact, CustomerPayment, DraftInvoice, DraftLineItemSummary, InvoiceDetail, OrderPreparation } from "../types";
 import { cachedFetch, invalidateCache, updateCachedValue } from "./requestCache";
 
 /**
@@ -1997,4 +1997,76 @@ export async function saveInvoiceSentNotifySetting(setting: InvoiceSentNotifySet
     setting,
     "Failed to save the WhatsApp setting",
   );
+}
+
+async function jsonOrThrow<T>(response: Response, fallback: string): Promise<T> {
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(body.error ?? (response.status === 413 ? "The receipt is too large" : `${fallback} (${response.status})`));
+  return body as T;
+}
+
+/** Expenses of the last `days` days, newest first. */
+export async function fetchExpenses(days = 30): Promise<Expense[]> {
+  const response = await apiFetch(`${API_BASE_URL}/api/expenses?days=${days}`);
+  return (await jsonOrThrow<{ expenses: Expense[] }>(response, "Failed to fetch expenses")).expenses;
+}
+
+/** The expense types to choose from (cached for the page's life; `force` re-reads Zoho). */
+export function fetchExpenseCategories(options?: { force?: boolean }): Promise<ExpenseCategory[]> {
+  if (options?.force) invalidateCache("expense-categories");
+  return cachedFetch("expense-categories", async () => {
+    const response = await apiFetch(`${API_BASE_URL}/api/expenses/categories${options?.force ? "?refresh=1" : ""}`);
+    return (await jsonOrThrow<{ categories: ExpenseCategory[] }>(response, "Failed to fetch expense types")).categories;
+  });
+}
+
+/** Records an expense (dated today) with its receipt; nothing is saved if the receipt doesn't upload. */
+export async function createExpense(input: { amount: number; account_id: string; description?: string }, receipt: Blob): Promise<Expense> {
+  const query = new URLSearchParams({ amount: String(input.amount), account_id: input.account_id });
+  if (input.description) query.set("description", input.description);
+  const response = await apiFetch(`${API_BASE_URL}/api/expenses?${query}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/octet-stream", "X-File-Type": receipt.type || "image/jpeg" },
+    body: receipt,
+  });
+  return (await jsonOrThrow<{ expense: Expense }>(response, "Failed to record the expense")).expense;
+}
+
+export async function updateExpense(expenseId: string, input: { amount: number; account_id: string; description?: string }): Promise<Expense> {
+  const response = await apiFetch(`${API_BASE_URL}/api/expenses/${encodeURIComponent(expenseId)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  return (await jsonOrThrow<{ expense: Expense }>(response, "Failed to update the expense")).expense;
+}
+
+/** Replaces an expense's receipt. */
+export async function replaceExpenseReceipt(expenseId: string, receipt: Blob): Promise<void> {
+  const response = await apiFetch(`${API_BASE_URL}/api/expenses/${encodeURIComponent(expenseId)}/receipt`, {
+    method: "POST",
+    headers: { "Content-Type": "application/octet-stream", "X-File-Type": receipt.type || "image/jpeg" },
+    body: receipt,
+  });
+  await jsonOrThrow(response, "Failed to upload the receipt");
+}
+
+/** Deletes an expense for good (the server wants the explicit confirmation too). */
+export async function deleteExpense(expenseId: string): Promise<void> {
+  const response = await apiFetch(`${API_BASE_URL}/api/expenses/${encodeURIComponent(expenseId)}`, {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ confirm: "delete" }),
+  });
+  await jsonOrThrow(response, "Failed to delete the expense");
+}
+
+/** The expense's receipt file. */
+export async function fetchExpenseReceipt(expenseId: string): Promise<Blob> {
+  const response = await apiFetch(`${API_BASE_URL}/api/expenses/${encodeURIComponent(expenseId)}/receipt`);
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.error ?? "Couldn't load the receipt");
+  }
+  return response.blob();
 }

@@ -12,7 +12,7 @@ export function getZohoRequestCountKey(date: Date = new Date()) {
 }
 
 /** Bumps today's Zoho call counter. Never throws — usage tracking must not break a request. */
-async function incrementZohoRequestCount() {
+export async function incrementZohoRequestCount() {
     try {
         const key = getZohoRequestCountKey()
         const count = await redisClient.incr(key)

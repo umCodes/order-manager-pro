@@ -250,3 +250,16 @@ export type InvoiceDetail = {
   balance: number;
   line_items: InvoiceDetailLineItem[];
 };
+/** An expense recorded in Zoho: amount, type (Zoho's expense category) and a receipt photo as proof. */
+export type Expense = {
+  expense_id: string;
+  date: string;
+  amount: number;
+  account_id: string;
+  account_name: string;
+  description: string;
+  has_receipt: boolean;
+};
+
+/** An expense type to choose from (a Zoho expense category / account). */
+export type ExpenseCategory = { account_id: string; account_name: string };

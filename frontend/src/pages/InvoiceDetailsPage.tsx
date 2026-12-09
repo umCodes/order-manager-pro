@@ -1332,6 +1332,7 @@ function InvoiceDetailsView({ invoiceId, onBack, onSelectCustomer }: Props) {
                   <input
                     id="mark-sent-discount"
                     type="number"
+                    inputMode="decimal"
                     step="0.01"
                     min="0"
                     className="input"

@@ -113,6 +113,7 @@ export default function PaymentChangeModal({ mode, payment, customer, isSaving, 
             <input
               id="payment-change-amount"
               type="number"
+              inputMode="decimal"
               step="0.01"
               className="input"
               value={amount}

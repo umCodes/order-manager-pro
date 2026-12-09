@@ -206,6 +206,7 @@ export default function PaymentModal({
           <input
             id="payment-amount"
             type="number"
+            inputMode="decimal"
             step="0.01"
             className="input"
             style={isAmountOverMax ? { borderColor: "var(--color-danger, #d92d20)", color: "var(--color-danger, #d92d20)" } : undefined}
@@ -232,6 +233,7 @@ export default function PaymentModal({
               <input
                 id="payment-discount"
                 type="number"
+                inputMode="decimal"
                 step="0.01"
                 className="input"
                 style={{ marginTop: 6 }}

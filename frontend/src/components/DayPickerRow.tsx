@@ -1,3 +1,4 @@
+import { Loader2 } from "lucide-react";
 import type { ScheduleOption } from "../lib/scheduledDate";
 
 type Props = {
@@ -5,12 +6,14 @@ type Props = {
   selectedDate: string | null;
   onSelect: (date: string) => void;
   disabled?: boolean;
+  /** The day that was just tapped and is being saved: it shows as chosen with a spinner. */
+  pendingDate?: string | null;
   /** Extra leading pill, e.g. "None" for optional-date pickers. */
   extraOption?: { label: string; onClick: () => void; isActive: boolean };
 };
 
 /** Row of day pills (Today, Tomorrow, Wed, ...) shared by every scheduled-date picker. */
-export default function DayPickerRow({ options, selectedDate, onSelect, disabled, extraOption }: Props) {
+export default function DayPickerRow({ options, selectedDate, onSelect, disabled, pendingDate, extraOption }: Props) {
   return (
     <div className="day-pill-row">
       {extraOption && (
@@ -22,17 +25,23 @@ export default function DayPickerRow({ options, selectedDate, onSelect, disabled
           {extraOption.label}
         </button>
       )}
-      {options.map(({ date, label }) => (
-        <button
-          key={date}
-          type="button"
-          className={`pill${selectedDate === date ? " pill--active" : ""}`}
-          disabled={disabled}
-          onClick={() => onSelect(date)}
-        >
-          {label}
-        </button>
-      ))}
+      {options.map(({ date, label }) => {
+        const isPending = pendingDate === date;
+        const isActive = pendingDate ? isPending : selectedDate === date;
+        return (
+          <button
+            key={date}
+            type="button"
+            className={`pill${isActive ? " pill--active" : ""}${isPending ? " pill--pending" : ""}`}
+            disabled={disabled}
+            aria-busy={isPending || undefined}
+            onClick={() => onSelect(date)}
+          >
+            {isPending && <Loader2 size={13} className="pill__spinner" aria-hidden />}
+            {label}
+          </button>
+        );
+      })}
     </div>
   );
 }

@@ -153,9 +153,12 @@ export async function splitInvoice(req: Request, res: Response) {
     const access_token = requireAccessToken(req, "A problem occured splitting the invoice");
     if (!id) throw new Error("id not provided");
 
-    const { selected_line_item_ids, create_new_draft } = req.body ?? {};
+    const { selected_line_item_ids, create_new_draft, new_draft_date } = req.body ?? {};
     if (!Array.isArray(selected_line_item_ids) || selected_line_item_ids.length === 0) {
       throw new Error("selected_line_item_ids (non-empty array) is required");
+    }
+    if (new_draft_date !== undefined && (typeof new_draft_date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(new_draft_date))) {
+      throw new Error("new_draft_date must be a YYYY-MM-DD date");
     }
 
     const { invoice, newDraft } = await splitInvoiceToSelectedItems(
@@ -163,6 +166,7 @@ export async function splitInvoice(req: Request, res: Response) {
       id,
       selected_line_item_ids.map(String),
       !!create_new_draft,
+      new_draft_date,
     );
 
     await refreshReportInvoice(invoice);

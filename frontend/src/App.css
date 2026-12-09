@@ -788,6 +788,30 @@
   color: var(--color-white);
 }
 
+/* The day just tapped, while it saves: stays filled (not faded like the disabled others) with a spinner. */
+.pill.pill--pending {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  opacity: 1;
+  cursor: progress;
+}
+
+.pill:disabled:not(.pill--pending) {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.pill__spinner {
+  animation: refresh-spin 0.8s linear infinite;
+}
+
+.day-picker__status {
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--color-gray-500);
+}
+
 .mode-toggle {
   display: flex;
   border: 1px solid var(--color-gray-300);

@@ -784,8 +784,22 @@ export function markCustomerVisited(
 }
 
 /** Saves a phone position as the customer's map location (on their address). */
-export function saveCustomerLocation(customerId: string, position: { lat: number; lng: number }): Promise<{ location_link: string }> {
-  return postJson(`${API_BASE_URL}/api/customers/${customerId}/location`, "POST", position, "Failed to save the location");
+/**
+ * Saves a point as the customer's map location. `onlyIfMissing` (the offer
+ * after a payment, sent invoice or return) is refused when the customer
+ * already has one, and fills an address they don't have from the same point.
+ */
+export function saveCustomerLocation(
+  customerId: string,
+  position: { lat: number; lng: number },
+  options: { onlyIfMissing?: boolean } = {},
+): Promise<{ location_link: string }> {
+  return postJson(
+    `${API_BASE_URL}/api/customers/${customerId}/location`,
+    "POST",
+    { ...position, ...(options.onlyIfMissing ? { only_if_missing: true } : {}) },
+    "Failed to save the location",
+  );
 }
 
 export type DailyReportDays = {

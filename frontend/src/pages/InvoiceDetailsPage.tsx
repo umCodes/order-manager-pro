@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Check, CheckCircle2, ChevronDown, ChevronRight, Pencil, Plus, Send, TriangleAlert } from "lucide-react";
 import {
   sendInvoiceReturnNotification,
@@ -31,6 +31,7 @@ import PaymentModal from "../components/PaymentModal";
 import ReturnInvoiceFlow from "../components/ReturnInvoiceFlow";
 import VisitButton from "../components/VisitButton";
 import { refreshVisits } from "../lib/visits";
+import { offerCustomerLocation } from "../lib/locationOffer";
 import type { CreatedInvoiceReturn } from "../lib/api";
 import DayPickerModal from "../components/DayPickerModal";
 import SplitConfirmModal from "../components/SplitConfirmModal";
@@ -155,6 +156,9 @@ function InvoiceDetailsView({ invoiceId, onBack, onSelectCustomer }: Props) {
   const [isLeaveConfirmOpen, setIsLeaveConfirmOpen] = useState(false);
   const [isChangeCustomerOpen, setIsChangeCustomerOpen] = useState(false);
   const [isReturnOpen, setIsReturnOpen] = useState(false);
+  // A new return asks about the Return Notice first; the offer to save the
+  // customer's map location waits until that window closes.
+  const offerLocationAfterReturnNotice = useRef(false);
   const [createdReturn, setCreatedReturn] = useState<CreatedInvoiceReturn | null>(null);
   // Sending a return's "Return Notice" on WhatsApp: asked right after a return, or from the Returns list.
   const [returnNotify, setReturnNotify] = useState<{ creditNoteId: string; number: string; step: "confirm" | "pickContact" } | null>(null);
@@ -276,6 +280,15 @@ function InvoiceDetailsView({ invoiceId, onBack, onSelectCustomer }: Props) {
    * the customer's balance due (payment, marking sent, editing a sent
    * invoice's items).
    */
+  /** Closes the Return Notice question; after a new return, then offers to save the customer's map location. */
+  function closeReturnNotify() {
+    setReturnNotify(null);
+    if (offerLocationAfterReturnNotice.current) {
+      offerLocationAfterReturnNotice.current = false;
+      offerCustomerLocation(customer);
+    }
+  }
+
   function reloadInvoiceAndCustomer(): Promise<void> {
     return fetchInvoiceById(invoiceId).then((inv) => {
       setInvoice(inv);
@@ -566,7 +579,7 @@ function InvoiceDetailsView({ invoiceId, onBack, onSelectCustomer }: Props) {
       })
       .finally(() => {
         setIsSendingReturnNotice(false);
-        setReturnNotify(null);
+        closeReturnNotify();
       });
   }
 
@@ -600,6 +613,7 @@ function InvoiceDetailsView({ invoiceId, onBack, onSelectCustomer }: Props) {
       .then((result) => {
         setIsPaymentModalOpen(false);
         refreshVisits();
+        if (amount > 0) offerCustomerLocation(customer);
         if (notify) {
           const succeeded = wasDraft ? result.notified.balance : result.notified.payment;
           setNotifyBanner(succeeded ? "success" : "failed");
@@ -695,6 +709,7 @@ function InvoiceDetailsView({ invoiceId, onBack, onSelectCustomer }: Props) {
       .then((result) => {
         setMarkSentNotifyStep("closed");
         refreshVisits();
+        offerCustomerLocation(customer);
         if (notify) {
           // Who received it shows in the invoice's WhatsApp status line; the banner only flags a send that couldn't go out at all.
           setWaSendsKey((n) => n + 1);
@@ -1383,7 +1398,7 @@ function InvoiceDetailsView({ invoiceId, onBack, onSelectCustomer }: Props) {
 
       {returnNotify?.step === "confirm" && (
         <div className="modal-overlay">
-          <div className="modal-overlay__backdrop" onClick={isSendingReturnNotice ? undefined : () => setReturnNotify(null)} />
+          <div className="modal-overlay__backdrop" onClick={isSendingReturnNotice ? undefined : closeReturnNotify} />
           <div className="modal">
             <div className="modal__title">Notify Customer?</div>
             <div className="invoice-details__summary-row" style={{ marginBottom: 14 }}>
@@ -1394,7 +1409,7 @@ function InvoiceDetailsView({ invoiceId, onBack, onSelectCustomer }: Props) {
                 type="button"
                 className="btn btn--secondary"
                 disabled={isSendingReturnNotice}
-                onClick={() => setReturnNotify(null)}
+                onClick={closeReturnNotify}
               >
                 No, don't notify
               </button>
@@ -1410,7 +1425,7 @@ function InvoiceDetailsView({ invoiceId, onBack, onSelectCustomer }: Props) {
         <NotifyContactModal
           customer={customer}
           isSaving={isSendingReturnNotice}
-          onCancel={() => setReturnNotify(null)}
+          onCancel={closeReturnNotify}
           onConfirm={(contactPersonIds) => runSendReturnNotice(returnNotify.creditNoteId, contactPersonIds)}
         />
       )}
@@ -1477,6 +1492,7 @@ function InvoiceDetailsView({ invoiceId, onBack, onSelectCustomer }: Props) {
             setCreatedReturn(created);
             refreshVisits();
             if (invoice.customer_id) {
+              offerLocationAfterReturnNotice.current = true;
               setReturnNotify({ creditNoteId: created.creditnote_id, number: created.creditnote_number, step: "confirm" });
             }
             reloadInvoiceAndCustomer().catch(() => {});

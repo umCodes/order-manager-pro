@@ -6,7 +6,7 @@ import {
     PREFERRED_LANGUAGE_CUSTOMFIELD_ID,
     formatAddress,
 } from "./constants.js"
-import type { CreateCustomerPayload } from "./types.js"
+import type { CreateCustomerPayload, CustomerAddress } from "./types.js"
 import { getContactAddress } from "./contactDetails.js"
 
 /**
@@ -199,13 +199,33 @@ export async function ZohoSetCustomerStatus(headers: string, customerId: string,
 /**
  * Sets the map link on a customer's address, leaving the rest of the address
  * (and everything else about the customer) as it is. The customer needs an
- * address (city, district, street) to put it on.
+ * address (city, district, street) to put it on — unless `fallback` gives the
+ * parts it's missing (e.g. looked up from the same position), in which case
+ * city and district are enough. With `onlyIfMissing`, a customer who already
+ * has a map link is left alone (the save is refused), so a stale prompt can't
+ * overwrite one.
  */
-export async function ZohoSetCustomerLocationLink(headers: string, customerId: string, locationLink: string) {
+export async function ZohoSetCustomerLocationLink(
+    headers: string,
+    customerId: string,
+    locationLink: string,
+    options: { fallback?: Partial<CustomerAddress>; onlyIfMissing?: boolean } = {},
+) {
     if (!ADDRESS_CUSTOMFIELD_ID) throw new Error("The address custom field isn't set up")
     const contact = await ZohoGetCustomerById(headers, customerId)
-    const address = getContactAddress(contact)
-    if (!address?.city || !address.district || !address.street) {
+    const stored = getContactAddress(contact)
+    if (options.onlyIfMissing && stored?.location_link?.trim()) {
+        throw new Error("This customer already has a map location")
+    }
+    // A comma would split the stored "city, district, street" apart.
+    const clean = (value: string | undefined) => (value ?? "").replace(/,/g, " ").replace(/\s+/g, " ").trim()
+    const fallback = options.fallback
+    const address = {
+        city: stored?.city || clean(fallback?.city),
+        district: stored?.district || clean(fallback?.district),
+        street: stored?.street || clean(fallback?.street),
+    }
+    if (fallback ? !address.city || !address.district : !address.city || !address.district || !address.street) {
         throw new Error("Add the customer's address (city, district, street) first")
     }
     const response = await ZohoApi(`contacts/${customerId}`, headers, "PUT", {

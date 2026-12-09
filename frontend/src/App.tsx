@@ -9,6 +9,7 @@ import MessagesPage from "./pages/MessagesPage";
 import DraftsPage from "./pages/DraftsPage";
 import InvoiceDetailsPage from "./pages/InvoiceDetailsPage";
 import CustomerDetailsPage from "./pages/CustomerDetailsPage";
+import LocationOffer from "./components/LocationOffer";
 import ItemsPage from "./pages/ItemsPage";
 import CustomersPage from "./pages/CustomersPage";
 import SettingsPage from "./pages/SettingsPage";
@@ -157,7 +158,7 @@ function App() {
           />
         )}
         {activeTab === "messages" && <MessagesPage />}
-        {activeTab === "drafts" && <DraftsPage onSelectInvoice={setSelectedInvoiceId} />}
+        {activeTab === "drafts" && <DraftsPage onSelectInvoice={setSelectedInvoiceId} onSelectCustomer={openCustomerFromList} />}
         {activeTab === "items" && <ItemsPage />}
         {activeTab === "customers" && <CustomersPage onSelectCustomer={openCustomerFromList} />}
       </div>
@@ -178,6 +179,8 @@ function App() {
       <Layer open={isSettingsOpen} level="settings">
         <SettingsPage onBack={() => setIsSettingsOpen(false)} />
       </Layer>
+
+      <LocationOffer />
     </div>
   );
 }

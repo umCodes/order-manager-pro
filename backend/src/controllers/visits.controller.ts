@@ -3,6 +3,7 @@ import { requireAccessToken } from '../utils/requireAccessToken.js';
 import { businessDayKey } from '../utils/businessDate.js';
 import { ZohoGetCustomerById, ZohoSetCustomerLocationLink, getContactAddress } from '../services/zoho/customers/index.js';
 import { deleteCache } from '../utils/cache.js';
+import { reverseGeocode } from '../services/reverseGeocode.js';
 import {
     AT_LOCATION_METRES,
     cancelVisit,
@@ -109,8 +110,12 @@ export async function markCustomerVisited(req: Request, res: Response) {
 }
 
 /**
- * Saves a phone position (`{ lat, lng }`, from marking a visit done at a
- * customer with no usable map location) as the customer's map location.
+ * Saves a phone position (`{ lat, lng }`) as the customer's map location:
+ * after marking a visit done at a customer with no usable map location, or
+ * when the app offers it after a payment, a sent invoice or a return for a
+ * customer with none. `only_if_missing: true` (that offer) refuses when the
+ * customer already has a map link, and fills an address the customer doesn't
+ * have yet from the same position.
  */
 export async function saveCustomerLocation(req: Request, res: Response) {
     try {
@@ -120,8 +125,14 @@ export async function saveCustomerLocation(req: Request, res: Response) {
         if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
             throw new Error("lat and lng are required");
         }
+        const onlyIfMissing = req.body?.only_if_missing === true;
         const link = `https://maps.google.com/?q=${lat.toFixed(6)},${lng.toFixed(6)}`;
-        const customer = await ZohoSetCustomerLocationLink(access_token, String(req.params.id ?? ""), link);
+        // The address lookup is only a fallback for parts the customer doesn't have; if it fails, the save still tries without it.
+        const fallback = onlyIfMissing ? await reverseGeocode(lat, lng).catch(() => undefined) : undefined;
+        const customer = await ZohoSetCustomerLocationLink(access_token, String(req.params.id ?? ""), link, {
+            onlyIfMissing,
+            ...(fallback ? { fallback } : {}),
+        });
         deleteCache("customers");
         res.status(200).json({ customer, location_link: link });
     } catch (error) {

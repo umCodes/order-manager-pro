@@ -4884,3 +4884,24 @@ label {
   font-size: 12.5px;
   color: var(--color-gray-600);
 }
+
+.location-offer__label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--color-gray-500);
+}
+
+.location-offer__saved {
+  margin-top: 8px;
+  font-size: 12.5px;
+  color: var(--color-gray-600);
+}
+
+.location-offer__saved a {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--color-blue-600);
+}

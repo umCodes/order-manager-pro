@@ -110,12 +110,52 @@ export async function markCustomerVisited(req: Request, res: Response) {
 }
 
 /**
+ * Compares where the phone is now (`{ lat, lng, accuracy? }`) with the
+ * customer's saved map location, for the check after a payment, a sent
+ * invoice or a return. `status`: "missing" (no map link), "same" (within
+ * AT_LOCATION_METRES, or the GPS accuracy if worse), "different" (with
+ * `distance_m`), or "unreadable" (a link with no coordinates the server can
+ * find). Reads only — nothing is changed.
+ */
+export async function checkCustomerLocation(req: Request, res: Response) {
+    try {
+        const access_token = requireAccessToken(req, "A problem occured checking the customer's location");
+        const lat = Number(req.body?.lat);
+        const lng = Number(req.body?.lng);
+        const accuracy = Number(req.body?.accuracy);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+            throw new Error("lat and lng are required");
+        }
+        const address = getContactAddress(await ZohoGetCustomerById(access_token, String(req.params.id ?? "")));
+        const link = address?.location_link?.trim();
+        if (!link) {
+            res.status(200).json({ status: "missing" });
+            return;
+        }
+        const saved = await resolveLinkCoordinates(link);
+        if (!saved) {
+            res.status(200).json({ status: "unreadable", location_link: link });
+            return;
+        }
+        const distance_m = distanceMetres({ lat, lng }, saved);
+        const allowed = Math.max(AT_LOCATION_METRES, Number.isFinite(accuracy) && accuracy > 0 ? accuracy : 0);
+        res.status(200).json({ status: distance_m <= allowed ? "same" : "different", distance_m, location_link: link });
+    } catch (error) {
+        console.error('Error checking a customer location:', error);
+        res.status(400).json({ error: error instanceof Error ? error.message : 'Failed to check the location' });
+    }
+}
+
+/**
  * Saves a phone position (`{ lat, lng }`) as the customer's map location:
  * after marking a visit done at a customer with no usable map location, or
- * when the app offers it after a payment, a sent invoice or a return for a
- * customer with none. `only_if_missing: true` (that offer) refuses when the
- * customer already has a map link, and fills an address the customer doesn't
- * have yet from the same position.
+ * when the app offers it after a payment, a sent invoice or a return.
+ * - `only_if_missing: true` (a customer with none): refused when the customer
+ *   already has a map link; fills an address they don't have yet from the
+ *   same position.
+ * - `replace: true` (the customer's saved location is somewhere else): the
+ *   old link is overwritten, so it needs `confirm: "replace"` too; the old
+ *   link comes back as `previous_link`.
  */
 export async function saveCustomerLocation(req: Request, res: Response) {
     try {
@@ -126,15 +166,19 @@ export async function saveCustomerLocation(req: Request, res: Response) {
             throw new Error("lat and lng are required");
         }
         const onlyIfMissing = req.body?.only_if_missing === true;
+        const replace = req.body?.replace === true;
+        if (replace && req.body?.confirm !== "replace") {
+            throw new Error('Replacing a customer\'s location needs confirm: "replace"');
+        }
         const link = `https://maps.google.com/?q=${lat.toFixed(6)},${lng.toFixed(6)}`;
         // The address lookup is only a fallback for parts the customer doesn't have; if it fails, the save still tries without it.
-        const fallback = onlyIfMissing ? await reverseGeocode(lat, lng).catch(() => undefined) : undefined;
-        const customer = await ZohoSetCustomerLocationLink(access_token, String(req.params.id ?? ""), link, {
+        const fallback = onlyIfMissing || replace ? await reverseGeocode(lat, lng).catch(() => undefined) : undefined;
+        const { contact, previousLink } = await ZohoSetCustomerLocationLink(access_token, String(req.params.id ?? ""), link, {
             onlyIfMissing,
             ...(fallback ? { fallback } : {}),
         });
         deleteCache("customers");
-        res.status(200).json({ customer, location_link: link });
+        res.status(200).json({ customer: contact, location_link: link, previous_link: previousLink });
     } catch (error) {
         console.error('Error saving a customer location:', error);
         res.status(400).json({ error: error instanceof Error ? error.message : 'Failed to save the location' });

@@ -8,7 +8,7 @@ function getResendClient() {
 }
 
 /**
- * The sender, with `fromName` as its display name ("Al Noor Trading <...>"),
+ * The sender, with `fromName` as its display name ("WhatsApp <...>"),
  * replacing any name RESEND_FROM_EMAIL carries; the address stays the same.
  */
 function fromAddress(fromName) {

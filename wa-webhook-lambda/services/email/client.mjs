@@ -7,10 +7,20 @@ function getResendClient() {
     return client;
 }
 
-export async function sendEmail(to, subject, html, attachments) {
+/**
+ * The sender, with `fromName` as its display name ("WhatsApp <...>") unless
+ * RESEND_FROM_EMAIL already carries one ("Name <address>").
+ */
+function fromAddress(fromName) {
+    const from = process.env.RESEND_FROM_EMAIL;
+    if (!fromName || !from || from.includes("<")) return from;
+    return `${fromName} <${from.trim()}>`;
+}
+
+export async function sendEmail(to, subject, html, attachments, { fromName } = {}) {
     try {
         const response = await getResendClient().emails.send({
-            from: process.env.RESEND_FROM_EMAIL,
+            from: fromAddress(fromName),
             to,
             subject,
             html,

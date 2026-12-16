@@ -78,3 +78,12 @@ export const TELEGRAM_GROUP_CHATID = process.env.TELEGRAM_GROUP_CHATID;
 export const ELEVENLABS_API_KEY = process.env.ELEVENLABS_API_KEY;
 /** ElevenLabs speech-to-text model. Optional, defaults to their newest, "scribe_v3" (Nov 2026). */
 export const ELEVENLABS_STT_MODEL = process.env.ELEVENLABS_STT_MODEL || "scribe_v3";
+
+/**
+ * Google Contacts sync (services/google/contacts.ts). All three optional:
+ * with any unset, new contacts simply aren't copied to Google. The refresh
+ * token comes from the one-time `npx tsx src/dev/googleContactsAuth.ts`.
+ */
+export const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
+export const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET;
+export const GOOGLE_REFRESH_TOKEN = process.env.GOOGLE_REFRESH_TOKEN;

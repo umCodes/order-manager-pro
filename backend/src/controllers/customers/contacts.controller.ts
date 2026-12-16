@@ -9,6 +9,7 @@ import {
 } from '../../services/zoho/customers/index.js';
 import { requireAccessToken } from '../../utils/requireAccessToken.js';
 import { parseContactPersonPayload } from './payloads.js';
+import { syncGoogleContact } from '../../services/google/contacts.js';
 
 /**
  * The contact people on a customer. Every handler here re-fetches the whole
@@ -27,6 +28,13 @@ export async function addCustomerContact(req: Request, res: Response) {
         const payload = parseContactPersonPayload(req.body)
         await ZohoAddContactPerson(access_token, id as string, payload)
         const customer = await ZohoGetCustomerById(access_token, id as string)
+
+        // Copy the new contact to Google Contacts in the background.
+        syncGoogleContact({
+            personName: payload.first_name,
+            customerName: customer?.company_name || customer?.contact_name || "",
+            phone: payload.phone || payload.mobile,
+        })
 
         deleteCache("customers")
         res.status(201).json({ customer })

@@ -56,6 +56,7 @@ Backend (`backend/src/constants/env.ts`), loaded via `dotenv`:
 | `TELEGRAM_GROUP_CHATID` | Optional. The preparers' Telegram group: while the group features are built, every message the app posts to the channel is copied there too (sent, replied to, edited and deleted alongside it — `services/telegram/mirror.ts`, copies mapped both ways in Redis under `telegram:mirror:*` for 30 days). Unset, nothing is copied |
 | `ELEVENLABS_API_KEY` | Optional. ElevenLabs key for transcribing WhatsApp voice notes (the Transcribe button). Unset, the button answers that transcription isn't set up; nothing else is affected |
 | `ELEVENLABS_STT_MODEL` | Optional. ElevenLabs speech-to-text model (default `scribe_v3`, their newest). Changing it offers Transcribe again on voice notes done with another model |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN` | Optional. Google Contacts sync: every contact added in the app (on a new customer, or on the customer page) is also created in the owner's Google Contacts as "Contact person - Customer" (`services/google/contacts.ts`). Add-only, in the background; a failure is logged and never blocks the save. Get the refresh token once with `npx tsx src/dev/googleContactsAuth.ts` from `backend/`. Any unset: no sync |
 | `PORT` | Backend port (default `3000`) |
 
 ## Architecture notes

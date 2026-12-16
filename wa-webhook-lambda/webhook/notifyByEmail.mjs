@@ -65,7 +65,7 @@ export async function notifyByEmail(message) {
     try {
         customer = summarizeCustomer(await findCustomerByPhone(message.from));
     } catch (error) {
-        console.error(`Error looking up Zoho contact for ${message.from}:`, JSON.stringify(error));
+        console.error(`Error looking up Zoho contact for ${message.from}:`, error);
     }
 
     const attachment = await buildAttachment(content);

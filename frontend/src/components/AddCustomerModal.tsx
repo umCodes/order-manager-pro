@@ -123,10 +123,11 @@ function SheetContent({ customer, onClose, onSaved }: SheetContentProps) {
     locationLink !== (existingAddress?.locationLink ?? "");
 
   /**
-   * "Use my location": the phone's position becomes the Google Maps link,
-   * and its street, district and city (in English) fill whichever of those
-   * fields are still empty — what's already typed is kept. The city is only
-   * picked when it's still the untouched default and is one of the list's.
+   * "Use my location": the phone's position becomes the Google Maps link, and
+   * the map's street, district (its official name) and city (in English)
+   * replace what's in those fields — this is where a customer's location and
+   * address are deliberately updated. What the map doesn't know is kept; the
+   * city only changes to one of the list's.
    */
   function useMyLocation() {
     if (isLocating) return;
@@ -139,30 +140,29 @@ function SheetContent({ customer, onClose, onSaved }: SheetContentProps) {
         const rough = accuracy > 100 ? ` The phone's location is rough (±${Math.round(accuracy)} m) — check the pin.` : "";
         try {
           const found = await reverseGeocode(lat, lng);
-          const filled: string[] = [];
-          if (found.street && !street.trim()) {
+          const updated: string[] = [];
+          if (found.street && found.street !== street.trim()) {
             setStreet(found.street);
-            filled.push("street");
+            updated.push("street");
           }
-          if ((found.official_district || found.district) && !district.trim()) {
-            // The map's official district name (districts follow the map's naming); without one,
-            // the closest name in the dropdown, never with the word "District".
-            setDistrict(found.official_district || matchDistrict(found.district, districtOptions.length ? districtOptions : RIYADH_DISTRICTS));
-            filled.push("district");
+          const mapDistrict =
+            found.official_district || (found.district ? matchDistrict(found.district, districtOptions.length ? districtOptions : RIYADH_DISTRICTS) : "");
+          if (mapDistrict && mapDistrict !== district.trim()) {
+            setDistrict(mapDistrict);
+            updated.push("district");
           }
           const matchedCity = found.city ? matchSaudiCity(found.city) : null;
-          const cityUntouched = !existingAddress?.city && city === SAUDI_CITIES[0];
-          if (matchedCity && cityUntouched && matchedCity !== city) {
+          if (matchedCity && matchedCity !== city) {
             setCity(matchedCity);
-            filled.push("city");
+            updated.push("city");
           }
-          const missing = !found.street && !street.trim() ? " The street wasn't found — type it in." : "";
+          const missing = !found.street ? " The map has no street here — check the street field." : "";
           setLocateResult({
             ok: !rough && !missing,
-            text: `Map location added${filled.length ? `, and ${filled.join(", ")} filled in` : ""}.${missing}${rough}`,
+            text: `Map location set${updated.length ? `, and ${updated.join(", ")} updated from the map` : ""}.${missing}${rough}`,
           });
         } catch {
-          setLocateResult({ ok: false, text: `Map location added, but the address couldn't be looked up — type it in.${rough}` });
+          setLocateResult({ ok: false, text: `Map location set, but the address couldn't be looked up — check it.${rough}` });
         }
       })
       .catch((e) => setLocateResult({ ok: false, text: positionError(e) }))

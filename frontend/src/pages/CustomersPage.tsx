@@ -24,6 +24,7 @@ import RefreshButton from "../components/RefreshButton";
 import AddCustomerModal from "../components/AddCustomerModal";
 import CustomerTags from "../components/CustomerTags";
 import VisitButton from "../components/VisitButton";
+import VisitedBadge from "../components/VisitedBadge";
 import { useVisits, visitSummary } from "../lib/visits";
 import type { Contact } from "../types";
 
@@ -249,6 +250,7 @@ export default function CustomersPage({
           <span className="draft-card__invoice-number">
             {c.contact_name || c.company_name}
             {isInactive && <span className="badge customer-card__inactive-badge">inactive</span>}
+            <VisitedBadge customerId={c.contact_id} className="customer-card__inactive-badge" />
             {hasNoPhone && (
               <span className="badge badge--warning customer-card__inactive-badge" title="No phone number on file">
                 no phone

@@ -747,10 +747,16 @@ export type DoneVisit = ScheduledVisit & {
   confirmation: VisitConfirmation;
   distance_m?: number;
   position?: { lat: number; lng: number; accuracy?: number };
+  /** The map's district where the phone was (a customer with no map location). */
+  district?: string;
+  /** Marked by hand without a scheduled visit. */
+  unscheduled?: true;
 };
+/** A customer with the "visited, map verified" badge. */
+export type VerifiedCustomer = { customer_id: string; visited_at: string };
 
-/** Scheduled visits not done yet, and the current business day. */
-export async function fetchVisits(): Promise<{ today: string; visits: ScheduledVisit[]; done: DoneVisit[] }> {
+/** Scheduled visits not done yet, the current business day, and the customers with the visited badge. */
+export async function fetchVisits(): Promise<{ today: string; visits: ScheduledVisit[]; done: DoneVisit[]; verified?: VerifiedCustomer[] }> {
   const response = await apiFetch(`${API_BASE_URL}/api/visits`);
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
@@ -773,14 +779,25 @@ export function cancelCustomerVisit(customerId: string): Promise<{ ok: boolean }
   return postJson(`${API_BASE_URL}/api/customers/${customerId}/visit`, "DELETE", {}, "Failed to cancel the visit");
 }
 
-/** Marks a customer's visit done, confirmed by the phone's position, without it, or by a payment / delivery / return. */
+type DistrictStreet = { district: string; street: string };
+
+/**
+ * Marks a customer visited from where the phone is, scheduled or not (the
+ * server needs the explicit confirmation). Refused when the customer has a
+ * map location and the phone isn't there. At the location, the customer's
+ * district and street are set from the map (`address`, when they changed)
+ * and they get the visited badge (`verified`).
+ */
 export function markCustomerVisited(
   customerId: string,
-  confirmation:
-    | { method: "location"; position: { lat: number; lng: number; accuracy?: number } }
-    | { method: "not_checked" | "payment" | "delivery" | "return" },
-): Promise<{ visit: DoneVisit; can_save_location: boolean }> {
-  return postJson(`${API_BASE_URL}/api/customers/${customerId}/visit/done`, "POST", confirmation, "Failed to mark the visit as done");
+  position: { lat: number; lng: number; accuracy?: number },
+): Promise<{ visit: DoneVisit; verified: boolean; address: { before: DistrictStreet; after: DistrictStreet } | null; address_error?: string }> {
+  return postJson(
+    `${API_BASE_URL}/api/customers/${customerId}/visit/done`,
+    "POST",
+    { confirm: "visit", position },
+    "Failed to mark the visit as done",
+  );
 }
 
 /** Saves a phone position as the customer's map location (on their address). */

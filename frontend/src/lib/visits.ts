@@ -5,6 +5,7 @@ import {
   markCustomerVisited,
   scheduleCustomerVisit,
   type ScheduledVisit,
+  type VerifiedCustomer,
 } from "./api";
 import { businessDayKey } from "./businessTime";
 
@@ -18,9 +19,15 @@ import { businessDayKey } from "./businessTime";
 
 const REFRESH_MS = 5 * 60_000;
 
-type VisitsState = { today: string; byCustomer: Record<string, ScheduledVisit>; loaded: boolean };
+type VisitsState = {
+  today: string;
+  byCustomer: Record<string, ScheduledVisit>;
+  /** Customers with the "visited, map verified" badge. */
+  verified: Record<string, VerifiedCustomer>;
+  loaded: boolean;
+};
 
-let state: VisitsState = { today: businessDayKey(), byCustomer: {}, loaded: false };
+let state: VisitsState = { today: businessDayKey(), byCustomer: {}, verified: {}, loaded: false };
 const listeners = new Set<() => void>();
 
 function setState(next: VisitsState) {
@@ -39,8 +46,13 @@ export function useVisits(): VisitsState {
 
 export function refreshVisits(): Promise<void> {
   return fetchVisits()
-    .then(({ today, visits }) =>
-      setState({ today, byCustomer: Object.fromEntries(visits.map((v) => [v.customer_id, v])), loaded: true }),
+    .then(({ today, visits, verified }) =>
+      setState({
+        today,
+        byCustomer: Object.fromEntries(visits.map((v) => [v.customer_id, v])),
+        verified: Object.fromEntries((verified ?? []).map((v) => [v.customer_id, v])),
+        loaded: true,
+      }),
     )
     .catch(() => {
       // Keep what we have; the next refresh will try again.
@@ -72,10 +84,19 @@ export async function cancelVisit(customerId: string) {
   dropLocally(customerId);
 }
 
-export async function completeVisit(customerId: string, confirmation: Parameters<typeof markCustomerVisited>[1]) {
-  const result = await markCustomerVisited(customerId, confirmation);
+/** Marks a customer visited from where the phone is (scheduled or not); see markCustomerVisited. */
+export async function completeVisit(customerId: string, position: Parameters<typeof markCustomerVisited>[1]) {
+  const result = await markCustomerVisited(customerId, position);
   dropLocally(customerId);
+  if (result.verified) {
+    setState({ ...state, verified: { ...state.verified, [customerId]: { customer_id: customerId, visited_at: result.visit.visited_at } } });
+  }
   return result;
+}
+
+/** Whether a customer has the "visited, map verified" badge (as last loaded). */
+export function isVisitVerified(customerId: string) {
+  return !!state.verified[customerId];
 }
 
 /** Starts keeping the visits fresh; returns a stop function. Call once, from the app root. */

@@ -7,6 +7,12 @@ import { sendEmail } from "../services/email/client.mjs";
 const BUSINESS_TIMEZONE = "Asia/Riyadh";
 /** A message that reaches us later than this after it was sent is flagged as late (e.g. WhatsApp retrying a delivery). */
 const LATE_AFTER_MS = 5 * 60 * 1000;
+/**
+ * Invisible padding after the hidden preview text: inbox lists and phone
+ * notifications show the first ~100-150 characters of an email, and without
+ * this they'd run on into the header ("WhatsApp New message 5:44 am ...").
+ */
+const PREVIEW_FILLER = "&#847;&zwnj;&nbsp;".repeat(120);
 const INLINE_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 
 const COLORS = {
@@ -229,7 +235,7 @@ function buildHtml({ message, content, customer, profileName, sentAt, receivedAt
 <html>
 <head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/></head>
 <body style="margin:0;padding:0;background:${COLORS.page};font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0;">${escapeHtml(`${name}: ${preview}`)}</div>
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;overflow:hidden;opacity:0;mso-hide:all;">${escapeHtml(preview)}${PREVIEW_FILLER}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${COLORS.page};padding:24px 12px;">
 <tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid ${COLORS.border};">
@@ -312,8 +318,9 @@ export async function notifyByEmail(message, { profileName, receivedAt = Date.no
     }
 
     const name = customer?.personName || customer?.customerName || profileName || formatPhone(message.from);
-    const subject = `New WhatsApp message from ${name}: ${truncate(previewText(message, content), 60)}`;
+    // Kept short so it fits a notification; the message itself is the preview line under it.
+    const subject = `New WhatsApp message from ${name}`;
     const html = buildHtml({ message, content, customer, profileName, sentAt, receivedAt, media, inlineImageId });
 
-    await sendEmail(to, subject, html, attachments.length ? attachments : undefined);
+    await sendEmail(to, subject, html, attachments.length ? attachments : undefined, { fromName: "WhatsApp" });
 }

@@ -31,21 +31,6 @@ export function toWaId(phone: string): string {
     return String(phone).replace(/\D/g, "").replace(/^00/, "")
 }
 
-/**
- * The stored conversation a number belongs to: an existing one whose number
- * ends in the same 9 digits (tolerating country-code / leading-zero
- * differences, as the chat list does), else the number as a wa_id. Keeps a
- * send recorded under the number as Zoho has it (e.g. "05...") in the same
- * conversation as the customer's own messages (e.g. "9665...").
- */
-export async function resolveChatPhone(to: string): Promise<string> {
-    const phone = toWaId(to)
-    const key = phone.replace(/^0/, "").slice(-9)
-    const existing = await redisClient.zRange("chats:contacts", 0, -1, { REV: true })
-    if (existing.includes(phone)) return phone
-    return existing.find((candidate) => candidate.replace(/^0/, "").slice(-9) === key) ?? phone
-}
-
 /** Every phone number with stored history, most recent activity first. */
 export async function listChatPhones(): Promise<{ phone: string; lastActivity: number }[]> {
     const rows = await redisClient.zRangeWithScores("chats:contacts", 0, -1, { REV: true })
@@ -114,7 +99,7 @@ export async function recordOutboundMessage(sendResult: any, to: string, message
     try {
         const id = sendResult?.messages?.[0]?.id
         if (!id) return undefined
-        const phone = sendResult?.contacts?.[0]?.wa_id ?? (await resolveChatPhone(to))
+        const phone = sendResult?.contacts?.[0]?.wa_id ?? toWaId(to)
         return await appendOutboundChatMessage(phone, { ...message, id, status: "sent" })
     } catch (error) {
         console.error(`Failed to record outbound WhatsApp message to ${to} in chat history:`, error)
@@ -136,7 +121,7 @@ export function describeSendError(error: unknown): string {
  */
 export async function recordFailedOutboundMessage(to: string, message: Omit<StoredChatMessage, "id" | "direction" | "timestamp">, error: unknown) {
     try {
-        return await appendOutboundChatMessage(await resolveChatPhone(to), {
+        return await appendOutboundChatMessage(toWaId(to), {
             ...message,
             id: `failed-${randomUUID()}`,
             status: "failed",

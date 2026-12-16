@@ -34,16 +34,17 @@ export async function findCustomerByPhone(phone) {
     return undefined;
 }
 
-/** Minimal contact summary for the message-notification email: name, phone, and outstanding balance. */
+/** Contact summary for the message-notification email: who wrote (the matched person, if any), the customer, and their outstanding balance. */
 export function summarizeCustomer(match) {
     if (!match) return undefined;
     const { contact, contactPerson } = match;
+    const personName = `${contactPerson?.first_name ?? ""} ${contactPerson?.last_name ?? ""}`.trim();
     return {
-        name: contactPerson?.first_name
-            ? `${contactPerson.first_name} ${contactPerson.last_name ?? ""}`.trim()
-            : contact?.contact_name,
+        ...(personName && { personName }),
+        customerName: contact?.contact_name,
         companyName: contact?.company_name,
         phone: contactPerson?.phone || contactPerson?.mobile || contact?.phone || contact?.mobile,
         outstandingBalance: contact?.outstanding_receivable_amount,
+        currency: contact?.currency_code,
     };
 }

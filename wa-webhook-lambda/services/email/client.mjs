@@ -8,13 +8,16 @@ function getResendClient() {
 }
 
 /**
- * The sender, with `fromName` as its display name ("WhatsApp <...>") unless
- * RESEND_FROM_EMAIL already carries one ("Name <address>").
+ * The sender, with `fromName` as its display name ("Al Noor Trading <...>"),
+ * replacing any name RESEND_FROM_EMAIL carries; the address stays the same.
  */
 function fromAddress(fromName) {
     const from = process.env.RESEND_FROM_EMAIL;
-    if (!fromName || !from || from.includes("<")) return from;
-    return `${fromName} <${from.trim()}>`;
+    if (!fromName || !from) return from;
+    const address = from.match(/<([^>]+)>/)?.[1] ?? from;
+    // Quoted, without characters that would break the header.
+    const name = String(fromName).replace(/["<>\\\r\n]/g, " ").replace(/\s+/g, " ").trim();
+    return name ? `"${name}" <${address.trim()}>` : from;
 }
 
 export async function sendEmail(to, subject, html, attachments, { fromName } = {}) {

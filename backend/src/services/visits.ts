@@ -9,9 +9,16 @@ import { businessDayKey } from "../utils/businessDate.js"
  * delivery (invoice marked as sent) or return made for that customer (see
  * confirmVisitByActivity).
  *
+ * A visit can also be marked by hand without being scheduled first; it's
+ * then logged for the current business day with `unscheduled: true`.
+ *
  * Kept in Redis so every phone sees the same list:
  *   visits:scheduled  — hash, customer id → ScheduledVisit (one per customer)
  *   visits:log        — list of DoneVisit, newest first, the last LOG_LIMIT
+ *   visits:verified   — hash, customer id → VerifiedCustomer: customers visited
+ *                       at their saved map pin, whose district and street were
+ *                       then set from the map. They get a badge, and the app
+ *                       stops checking their location after each transaction.
  */
 
 export type ScheduledVisit = { customer_id: string; customer_name: string; day: string; scheduled_at: string }
@@ -32,10 +39,17 @@ export type DoneVisit = ScheduledVisit & {
     distance_m?: number
     /** Where the phone was, when it shared its location. */
     position?: { lat: number; lng: number; accuracy?: number }
+    /** The map's district where the phone was (a customer with no map location to compare with). */
+    district?: string
+    /** Marked by hand without a scheduled visit. */
+    unscheduled?: true
 }
+
+export type VerifiedCustomer = { customer_id: string; visited_at: string }
 
 const SCHEDULED_KEY = "visits:scheduled"
 const LOG_KEY = "visits:log"
+const VERIFIED_KEY = "visits:verified"
 const LOG_LIMIT = 500
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 
@@ -71,18 +85,42 @@ export async function cancelVisit(customerId: string) {
     await redisClient.hDel(SCHEDULED_KEY, customerId)
 }
 
-/** Closes a customer's scheduled visit with how it was confirmed, and logs it. Null when no visit was scheduled. */
+/**
+ * Closes a customer's scheduled visit with how it was confirmed, and logs it.
+ * Null when no visit was scheduled — unless `unscheduled` gives the customer's
+ * name, for a visit marked by hand without one: it's logged for today.
+ */
 export async function completeVisit(
     customerId: string,
-    details: Pick<DoneVisit, "confirmation"> & Partial<Pick<DoneVisit, "distance_m" | "position">>,
+    details: Pick<DoneVisit, "confirmation"> & Partial<Pick<DoneVisit, "distance_m" | "position" | "district">>,
+    unscheduled?: { customerName: string },
 ): Promise<DoneVisit | null> {
     const scheduled = await getScheduledVisit(customerId)
-    if (!scheduled) return null
-    const done: DoneVisit = { ...scheduled, visited_at: new Date().toISOString(), ...details }
+    if (!scheduled && !unscheduled) return null
+    const visitedAt = new Date().toISOString()
+    const base: ScheduledVisit = scheduled ?? {
+        customer_id: customerId,
+        customer_name: unscheduled!.customerName.trim() || customerId,
+        day: businessDayKey(),
+        scheduled_at: visitedAt,
+    }
+    const done: DoneVisit = { ...base, visited_at: visitedAt, ...details, ...(scheduled ? {} : { unscheduled: true as const }) }
     await redisClient.lPush(LOG_KEY, JSON.stringify(done))
     await redisClient.lTrim(LOG_KEY, 0, LOG_LIMIT - 1)
-    await redisClient.hDel(SCHEDULED_KEY, customerId)
+    if (scheduled) await redisClient.hDel(SCHEDULED_KEY, customerId)
     return done
+}
+
+/** Customers with the "visited, map verified" badge. */
+export async function listVerifiedCustomers(): Promise<VerifiedCustomer[]> {
+    return Object.values(await redisClient.hGetAll(VERIFIED_KEY)).map((raw) => JSON.parse(raw) as VerifiedCustomer)
+}
+
+/** Gives a customer the "visited, map verified" badge (or moves its date to this visit). */
+export async function markCustomerVerified(customerId: string, visitedAt: string): Promise<VerifiedCustomer> {
+    const verified: VerifiedCustomer = { customer_id: customerId, visited_at: visitedAt }
+    await redisClient.hSet(VERIFIED_KEY, customerId, JSON.stringify(verified))
+    return verified
 }
 
 export async function listDoneVisits(limit = 50): Promise<DoneVisit[]> {

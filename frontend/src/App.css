@@ -978,6 +978,23 @@
   color: #92400e;
 }
 
+.badge--success {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.visited-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  vertical-align: middle;
+}
+
+.visit-mark-explain {
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+
 /* Drafts */
 
 .sort-row {
@@ -3838,6 +3855,10 @@ div.wa-pick-list__row {
 
 /* Customer visits: the Visit button, its day tag, and the schedule window. */
 .visit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
   margin-bottom: 14px;
 }
 

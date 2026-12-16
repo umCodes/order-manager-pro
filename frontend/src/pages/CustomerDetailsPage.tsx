@@ -34,6 +34,7 @@ import CustomerTransactions from "../components/CustomerTransactions";
 import PaymentModal from "../components/PaymentModal";
 import PaymentChangeModal from "../components/PaymentChangeModal";
 import VisitButton from "../components/VisitButton";
+import VisitedBadge from "../components/VisitedBadge";
 import { refreshVisits } from "../lib/visits";
 import { offerCustomerLocation } from "../lib/locationOffer";
 import AddCustomerModal from "../components/AddCustomerModal";
@@ -518,6 +519,7 @@ function CustomerDetailsView({ customerId, onBack, onSelectInvoice }: Props) {
 
           <div className="visit-row">
             <VisitButton customerId={customer.contact_id} customerName={customer.contact_name || customer.company_name} />
+            <VisitedBadge customerId={customer.contact_id} />
           </div>
 
           <div className="invoice-details__totals">

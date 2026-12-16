@@ -11,16 +11,17 @@ import {
     distanceMetres,
     listDoneVisits,
     listScheduledVisits,
+    listVerifiedCustomers,
+    markCustomerVerified,
     resolveLinkCoordinates,
     scheduleVisit,
-    type VisitConfirmation,
 } from '../services/visits.js';
 
-/** Scheduled visits not done yet (earliest day first), the current business day, and the latest done ones. */
+/** Scheduled visits not done yet (earliest day first), the current business day, the latest done ones, and the customers with the visited badge. */
 export async function getVisits(_req: Request, res: Response) {
     try {
-        const [visits, done] = await Promise.all([listScheduledVisits(), listDoneVisits(20)]);
-        res.status(200).json({ today: businessDayKey(), visits, done });
+        const [visits, done, verified] = await Promise.all([listScheduledVisits(), listDoneVisits(20), listVerifiedCustomers()]);
+        res.status(200).json({ today: businessDayKey(), visits, done, verified });
     } catch (error) {
         console.error('Error loading visits:', error);
         res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to load visits' });
@@ -46,63 +47,92 @@ export async function deleteCustomerVisit(req: Request, res: Response) {
     }
 }
 
-const BY_ACTIVITY: Record<string, VisitConfirmation> = { payment: "payment", delivery: "delivery", return: "return" };
+function distanceLabel(metres: number) {
+    return metres < 1000 ? `${metres} m` : `${(metres / 1000).toFixed(1)} km`;
+}
 
 /**
- * Marks a customer's scheduled visit as done. Body `method`:
- * - "location" with `position: { lat, lng, accuracy? }`: compared with the
- *   customer's map location (one Zoho call to read it) — at the customer
- *   within AT_LOCATION_METRES (or the GPS accuracy, if worse), else away
- *   from it, or "no customer location" when the customer has none usable;
- * - "not_checked": the phone's location wasn't available;
- * - "payment" | "delivery" | "return": confirmed by that activity.
- * Also says whether the customer has an address the phone's position could
- * be saved into as their map location.
+ * Marks a customer visited from where the phone is, scheduled or not. Body:
+ * `{ confirm: "visit", position: { lat, lng, accuracy? } }` — refused without
+ * the confirmation or a position.
+ *
+ * - The customer has a saved map pin: the phone must be within
+ *   AT_LOCATION_METRES of it (or the GPS accuracy, if worse), else the visit
+ *   is refused and nothing is recorded. When it is, the visit is logged, the
+ *   customer's district and street become the map's at their pin (city, pin
+ *   and everything else stay), and the customer gets the "visited, map
+ *   verified" badge — which stops the location check after each transaction.
+ * - No usable pin: the visit is logged where the phone was, with the map's
+ *   district there. Nothing is saved on the customer, and no badge.
+ *
+ * Answers `{ visit, verified, address }`: `address` is `{ before, after }`
+ * when the district or street changed, and `address_error` says why the
+ * update failed (the visit stays recorded, without the badge).
  */
 export async function markCustomerVisited(req: Request, res: Response) {
     const id = String(req.params.id ?? "");
     try {
-        const method = String(req.body?.method ?? "");
-        let confirmation: VisitConfirmation;
-        let distance_m: number | undefined;
-        let position: { lat: number; lng: number; accuracy?: number } | undefined;
-        let canSaveLocation = false;
+        if (req.body?.confirm !== "visit") throw new Error('Marking a visit needs confirm: "visit"');
+        const lat = Number(req.body?.position?.lat);
+        const lng = Number(req.body?.position?.lng);
+        const accuracy = Number(req.body?.position?.accuracy);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+            throw new Error("A visit is marked from where you are: this phone's location is needed");
+        }
+        const position = { lat, lng, ...(Number.isFinite(accuracy) && accuracy > 0 ? { accuracy: Math.round(accuracy) } : {}) };
 
-        if (method === "location") {
-            const lat = Number(req.body?.position?.lat);
-            const lng = Number(req.body?.position?.lng);
-            const accuracy = Number(req.body?.position?.accuracy);
-            if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
-                throw new Error("position must have valid lat and lng");
-            }
-            position = { lat, lng, ...(Number.isFinite(accuracy) && accuracy > 0 ? { accuracy: Math.round(accuracy) } : {}) };
+        const access_token = requireAccessToken(req, "A problem occured checking the customer's location");
+        const contact = await ZohoGetCustomerById(access_token, id);
+        const customerName = String(contact?.contact_name || contact?.company_name || "");
+        const stored = getContactAddress(contact);
+        const customerPoint = stored?.location_link ? await resolveLinkCoordinates(stored.location_link) : null;
 
-            const access_token = requireAccessToken(req, "A problem occured checking the customer's location");
-            const address = getContactAddress(await ZohoGetCustomerById(access_token, id));
-            canSaveLocation = !!(address?.city && address.district && address.street);
-            const customerPoint = address?.location_link ? await resolveLinkCoordinates(address.location_link) : null;
-            if (customerPoint) {
-                distance_m = distanceMetres(position, customerPoint);
-                const allowed = Math.max(AT_LOCATION_METRES, position.accuracy ?? 0);
-                confirmation = distance_m <= allowed ? "at_location" : "away_from_location";
-            } else {
-                confirmation = "no_customer_location";
-            }
-        } else if (method === "not_checked") {
-            confirmation = "location_not_checked";
-        } else if (BY_ACTIVITY[method]) {
-            confirmation = BY_ACTIVITY[method]!;
-        } else {
-            throw new Error("method must be location, not_checked, payment, delivery or return");
+        if (!customerPoint) {
+            const { district } = await addressFromMap(lat, lng);
+            const visit = await completeVisit(
+                id,
+                { confirmation: "no_customer_location", position, ...(district ? { district } : {}) },
+                { customerName },
+            );
+            res.status(200).json({ visit, verified: false, address: null });
+            return;
         }
 
-        const visit = await completeVisit(id, {
-            confirmation,
-            ...(distance_m !== undefined ? { distance_m } : {}),
-            ...(position ? { position } : {}),
-        });
-        if (!visit) throw new Error("This customer has no scheduled visit");
-        res.status(200).json({ visit, can_save_location: canSaveLocation && confirmation === "no_customer_location" });
+        const distance_m = distanceMetres(position, customerPoint);
+        const allowed = Math.max(AT_LOCATION_METRES, position.accuracy ?? 0);
+        if (distance_m > allowed) {
+            res.status(409).json({
+                error: `You're ${distanceLabel(distance_m)} from ${customerName || "the customer"}'s map location, so the visit wasn't recorded. Mark it when you're there.`,
+                distance_m,
+            });
+            return;
+        }
+
+        const visit = await completeVisit(id, { confirmation: "at_location", distance_m, position }, { customerName });
+
+        // The map's district and street at the customer's pin replace the written ones.
+        let address: { before: { district: string; street: string }; after: { district: string; street: string } } | null = null;
+        let address_error: string | undefined;
+        try {
+            const fromMap = await addressFromMap(customerPoint.lat, customerPoint.lng);
+            if (!fromMap.district) throw new Error("The map has no district name at the customer's location");
+            const current = { district: stored?.district ?? "", street: stored?.street ?? "" };
+            const changes = !sameDistrict(current.district, fromMap.district) || (!!fromMap.street && fromMap.street !== current.street);
+            if (changes) {
+                const result = await ZohoSetCustomerAddressFromMap(access_token, id, fromMap);
+                deleteCache("customers");
+                address = {
+                    before: { district: result.before.district, street: result.before.street },
+                    after: { district: result.after.district, street: result.after.street },
+                };
+            }
+        } catch (error) {
+            console.error(`Visits: couldn't set customer ${id}'s address from the map`, error);
+            address_error = error instanceof Error ? error.message : "Couldn't update the address from the map";
+        }
+        const verified = !address_error;
+        if (verified && visit) await markCustomerVerified(id, visit.visited_at);
+        res.status(200).json({ visit, verified, address, ...(address_error ? { address_error } : {}) });
     } catch (error) {
         console.error('Error marking a visit as done:', error);
         res.status(400).json({ error: error instanceof Error ? error.message : 'Failed to mark the visit as done' });

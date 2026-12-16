@@ -4,8 +4,8 @@ import DayPickerRow from "./DayPickerRow";
 import { buildScheduleOptions } from "../lib/scheduledDate";
 import { businessDayDate } from "../lib/businessTime";
 import { cancelVisit, completeVisit, scheduleVisit, useVisits, visitDayLabel } from "../lib/visits";
-import { saveCustomerLocation, type DoneVisit } from "../lib/api";
 import { getPosition, positionError } from "../lib/geolocation";
+import { useConfirmArmedAction } from "../hooks/useConfirmArmedAction";
 
 type Props = {
   customerId: string;
@@ -19,34 +19,42 @@ type Step =
   | { kind: "edit" }
   | { kind: "locating" }
   | { kind: "noLocation"; reason: string }
-  | { kind: "result"; visit: DoneVisit; canSaveLocation: boolean; position?: { lat: number; lng: number } }
+  | { kind: "refused"; reason: string }
+  | { kind: "result"; result: Awaited<ReturnType<typeof completeVisit>> }
   | { kind: "confirmCancel" };
+
+/** The server's AT_LOCATION_METRES. */
+const AT_LOCATION_LABEL = "200 m";
 
 function distanceLabel(metres: number) {
   return metres < 1000 ? `${metres} m` : `${(metres / 1000).toFixed(1)} km`;
 }
 
-/** What the result of marking a visit done says. */
-function resultMessage(visit: DoneVisit): { ok: boolean; text: string } {
-  switch (visit.confirmation) {
-    case "at_location":
-      return { ok: true, text: `Visited — at the customer's location${visit.distance_m !== undefined ? ` (${distanceLabel(visit.distance_m)} away)` : ""}.` };
-    case "away_from_location":
-      return { ok: false, text: `Marked visited ${distanceLabel(visit.distance_m ?? 0)} away from the customer's location.` };
-    case "no_customer_location":
-      return { ok: true, text: "Visited. The customer has no map location to compare with, so this phone's location was saved with the visit." };
-    case "location_not_checked":
-      return { ok: false, text: "Marked visited without checking the location." };
-    default:
-      return { ok: true, text: "Visit done." };
+/** What the result of marking a visit says. */
+function resultMessage({ visit, verified, address, address_error }: Awaited<ReturnType<typeof completeVisit>>): { ok: boolean; text: string } {
+  if (visit.confirmation === "no_customer_location") {
+    return {
+      ok: true,
+      text: `Visit recorded${visit.district ? ` in ${visit.district}` : " where you are"}. The customer has no map location, so nothing was saved on them.`,
+    };
   }
+  const where = `at the customer's location${visit.distance_m !== undefined ? ` (${distanceLabel(visit.distance_m)} away)` : ""}`;
+  if (!verified) {
+    return { ok: false, text: `Visit recorded ${where}, but the address couldn't be updated from the map (${address_error ?? "unknown error"}), so no badge.` };
+  }
+  const changed = address
+    ? ` Address updated from the map: ${[address.before.district, address.before.street].filter(Boolean).join(", ") || "—"} → ${[address.after.district, address.after.street].filter(Boolean).join(", ")}.`
+    : " The address already matched the map.";
+  return { ok: true, text: `Visit recorded ${where}.${changed} Marked as visited — no more location checks after transactions.` };
 }
 
 /**
  * A customer's visit: "Schedule visit" when there's none, or the visit's day
  * (red when overdue). Opens a window to pick or change the day — the usual
- * day buttons, or any later date — mark the visit done (the phone shares its
- * location once, compared with the customer's map location), or cancel it.
+ * day buttons, or any later date — cancel it, or mark the customer visited,
+ * scheduled or not. Marking is a tap, wait, tap again: it reads the phone's
+ * location once and the server refuses it when the customer has a map
+ * location and the phone isn't there (see markCustomerVisited).
  */
 export default function VisitButton({ customerId, customerName, compact }: Props) {
   const visits = useVisits();
@@ -56,7 +64,6 @@ export default function VisitButton({ customerId, customerName, compact }: Props
   const [day, setDay] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [locationSaved, setLocationSaved] = useState(false);
 
   const options = buildScheduleOptions(businessDayDate());
   const isOverdue = !!visit && visit.day < today;
@@ -82,31 +89,21 @@ export default function VisitButton({ customerId, customerName, compact }: Props
       .finally(() => setIsSaving(false));
   }
 
-  function finish(confirmation: Parameters<typeof completeVisit>[1], position?: { lat: number; lng: number }) {
-    setIsSaving(true);
-    setError(null);
-    completeVisit(customerId, confirmation)
-      .then((result) => {
-        setLocationSaved(false);
-        setStep({ kind: "result", visit: result.visit, canSaveLocation: result.can_save_location, ...(position ? { position } : {}) });
-      })
-      .catch((e) => {
-        setError(e instanceof Error ? e.message : "Failed to mark the visit as done");
-        setStep({ kind: "edit" });
-      })
-      .finally(() => setIsSaving(false));
-  }
-
   function markVisited() {
     setError(null);
     setStep({ kind: "locating" });
     getPosition()
       .then((p) => {
-        const position = { lat: p.coords.latitude, lng: p.coords.longitude };
-        finish({ method: "location", position: { ...position, accuracy: p.coords.accuracy } }, position);
-      })
-      .catch((e) => setStep({ kind: "noLocation", reason: positionError(e) }));
+        setIsSaving(true);
+        return completeVisit(customerId, { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy })
+          .then((result) => setStep({ kind: "result", result }))
+          .catch((e) => setStep({ kind: "refused", reason: e instanceof Error ? e.message : "Failed to mark the visit" }))
+          .finally(() => setIsSaving(false));
+      }, (e) => setStep({ kind: "noLocation", reason: positionError(e) }));
   }
+
+  // Marking a visit can change the customer's address: tap, wait, tap again.
+  const markArm = useConfirmArmedAction(markVisited);
 
   function cancel() {
     setIsSaving(true);
@@ -120,15 +117,6 @@ export default function VisitButton({ customerId, customerName, compact }: Props
       .finally(() => setIsSaving(false));
   }
 
-  function saveLocation(position: { lat: number; lng: number }) {
-    setIsSaving(true);
-    setError(null);
-    saveCustomerLocation(customerId, position)
-      .then(() => setLocationSaved(true))
-      .catch((e) => setError(e instanceof Error ? e.message : "Failed to save the location"))
-      .finally(() => setIsSaving(false));
-  }
-
   const otherDate = day && !options.some((o) => o.date === day) ? day : "";
 
   return (
@@ -137,10 +125,10 @@ export default function VisitButton({ customerId, customerName, compact }: Props
         type="button"
         className={`visit-button${compact ? " visit-button--compact" : ""}${visit ? " visit-button--scheduled" : ""}${isOverdue ? " visit-button--overdue" : ""}`}
         onClick={open}
-        title={visit ? "Visit — change, mark done or cancel" : "Schedule a visit"}
+        title={visit ? "Visit — change, mark visited or cancel" : "Schedule a visit or mark visited"}
       >
         {visit ? <CalendarCheck size={compact ? 13 : 15} /> : <CalendarPlus size={compact ? 13 : 15} />}
-        {visit ? `Visit · ${visitDayLabel(visit.day, today)}` : "Schedule visit"}
+        {visit ? `Visit · ${visitDayLabel(visit.day, today)}` : compact ? "Schedule visit" : "Visit"}
       </button>
 
       {step.kind !== "closed" && (
@@ -149,7 +137,7 @@ export default function VisitButton({ customerId, customerName, compact }: Props
           <div className="modal">
             {step.kind === "edit" && (
               <>
-                <div className="modal__title">{visit ? "Visit" : "Schedule a visit"}</div>
+                <div className="modal__title">Visit</div>
                 <div className="invoice-details__summary-row" style={{ marginBottom: 12 }}>
                   {customerName}
                   {visit && (
@@ -188,11 +176,24 @@ export default function VisitButton({ customerId, customerName, compact }: Props
                   </button>
                 </div>
 
-                {visit && (
-                  <div className="visit-done-actions">
-                    <button type="button" className="btn btn--primary btn--full visit-mark-done" disabled={isSaving} onClick={markVisited}>
-                      <MapPin size={15} /> Mark visited
-                    </button>
+                <div className="visit-done-actions">
+                  <div className="invoice-details__summary-row invoice-details__summary-row--muted visit-mark-explain">
+                    {visit ? "" : "Not scheduled — you can still mark it. "}
+                    Uses this phone's location. If {customerName} has a map location you must be within {AT_LOCATION_LABEL} of
+                    it, or the visit is refused. There, their district and street are updated from the map and they're marked
+                    as visited (no more location checks after transactions). With no map location, the visit is recorded in
+                    the district you're in and nothing is saved on the customer.
+                  </div>
+                  <button
+                    type="button"
+                    className={`btn ${markArm.isArmed ? "btn--primary" : "btn--secondary"} btn--full visit-mark-done`}
+                    disabled={isSaving || markArm.isCoolingDown}
+                    onClick={markArm.trigger}
+                  >
+                    <MapPin size={15} />{" "}
+                    {markArm.isCoolingDown ? "Wait..." : markArm.isArmed ? "Tap again to mark visited" : "Mark visited"}
+                  </button>
+                  {visit && (
                     <button
                       type="button"
                       className="link-btn btn--danger-text"
@@ -201,8 +202,8 @@ export default function VisitButton({ customerId, customerName, compact }: Props
                     >
                       Cancel this visit
                     </button>
-                  </div>
-                )}
+                  )}
+                </div>
               </>
             )}
 
@@ -216,19 +217,21 @@ export default function VisitButton({ customerId, customerName, compact }: Props
               </>
             )}
 
-            {step.kind === "noLocation" && (
+            {(step.kind === "noLocation" || step.kind === "refused") && (
               <>
-                <div className="modal__title">Location unavailable</div>
-                <div className="invoice-details__summary-row" style={{ marginBottom: 14 }}>
-                  {step.reason}. Mark the visit done without checking the location?
+                <div className="modal__title">{step.kind === "noLocation" ? "Location unavailable" : "Visit not recorded"}</div>
+                <div className="notify-banner notify-banner--failed">
+                  <TriangleAlert className="notify-banner__icon" size={14} />
+                  <span>
+                    {step.kind === "noLocation" ? `${step.reason}. A visit can only be marked from where you are.` : step.reason}
+                  </span>
                 </div>
-                {error && <div className="form-error">{error}</div>}
-                <div className="invoice-details__actions">
-                  <button type="button" className="btn btn--secondary" disabled={isSaving} onClick={() => setStep({ kind: "edit" })}>
+                <div className="invoice-details__actions" style={{ marginTop: 12 }}>
+                  <button type="button" className="btn btn--secondary" onClick={() => setStep({ kind: "edit" })}>
                     Back
                   </button>
-                  <button type="button" className="btn btn--primary" disabled={isSaving} onClick={() => finish({ method: "not_checked" })}>
-                    {isSaving ? "Saving..." : "Mark visited"}
+                  <button type="button" className="btn btn--primary" onClick={close}>
+                    Close
                   </button>
                 </div>
               </>
@@ -237,30 +240,18 @@ export default function VisitButton({ customerId, customerName, compact }: Props
             {step.kind === "result" && (
               <>
                 <div className="modal__title">Visit done</div>
-                <div className={`notify-banner ${resultMessage(step.visit).ok ? "notify-banner--success" : "notify-banner--failed"}`}>
-                  {resultMessage(step.visit).ok ? (
+                <div className={`notify-banner ${resultMessage(step.result).ok ? "notify-banner--success" : "notify-banner--failed"}`}>
+                  {resultMessage(step.result).ok ? (
                     <CheckCircle2 className="notify-banner__icon" size={14} />
                   ) : (
                     <TriangleAlert className="notify-banner__icon" size={14} />
                   )}
-                  <span>{resultMessage(step.visit).text}</span>
+                  <span>{resultMessage(step.result).text}</span>
                 </div>
-                {step.canSaveLocation && step.position && !locationSaved && (
-                  <div className="invoice-details__summary-row" style={{ margin: "12px 0" }}>
-                    Save where you are now as {customerName}'s map location, so future visits can be checked?
-                  </div>
-                )}
-                {locationSaved && <div className="settings-saved">Location saved.</div>}
-                {error && <div className="form-error">{error}</div>}
                 <div className="invoice-details__actions" style={{ marginTop: 12 }}>
-                  <button type="button" className="btn btn--secondary" disabled={isSaving} onClick={close}>
-                    {step.canSaveLocation && !locationSaved ? "Not now" : "Close"}
+                  <button type="button" className="btn btn--primary" onClick={close}>
+                    Close
                   </button>
-                  {step.canSaveLocation && step.position && !locationSaved && (
-                    <button type="button" className="btn btn--primary" disabled={isSaving} onClick={() => saveLocation(step.position!)}>
-                      {isSaving ? "Saving..." : "Save location"}
-                    </button>
-                  )}
                 </div>
               </>
             )}

@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { getRawContactAddress, refreshCachedCustomer, type CustomFieldsHolder } from "./api";
 import { parseAddress } from "./address";
 import { businessDayKey } from "./businessTime";
+import { isVisitVerified } from "./visits";
 
 /**
  * After a payment, a sent invoice or a return, the app checks where the phone
@@ -17,6 +18,9 @@ import { businessDayKey } from "./businessTime";
  * Any page calls `offerCustomerLocation`; the one <LocationOffer /> in the
  * app root does the rest. A customer is checked at most once a business day
  * on this phone, so a payment and a sent invoice at the same stop ask once.
+ * Customers with the "visited" badge (visited at their map location, address
+ * set from the map) aren't checked at all: their location is changed only
+ * from the Edit Customer form.
  */
 
 export type LocationOfferCustomer = CustomFieldsHolder & { contact_id: string; contact_name?: string; company_name?: string };
@@ -74,6 +78,7 @@ function markHandled(customerId: string) {
 export function offerCustomerLocation(customer: LocationOfferCustomer | null | undefined) {
   if (!customer?.contact_id || current) return;
   if (readHandled().has(customer.contact_id)) return;
+  if (isVisitVerified(customer.contact_id)) return;
   const address = parseAddress(getRawContactAddress(customer));
   setCurrent({
     customerId: customer.contact_id,

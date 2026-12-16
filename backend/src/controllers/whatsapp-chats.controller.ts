@@ -254,7 +254,15 @@ export async function getWhatsAppChats(req: Request, res: Response) {
             }),
         ])
 
-        const chatByMatchKey = new Map(chatPhones.map((c) => [phoneMatchKey(c.phone), c.phone]))
+        // A customer's number can have more than one stored history (e.g. a
+        // failed send recorded under the number as Zoho has it, beside the
+        // customer's real WhatsApp id): use the most recently active one, so
+        // their newest messages show. chatPhones is newest first.
+        const chatByMatchKey = new Map<string, string>()
+        for (const { phone } of chatPhones) {
+            const key = phoneMatchKey(phone)
+            if (!chatByMatchKey.has(key)) chatByMatchKey.set(key, phone)
+        }
         const matchedChatPhones = new Set<string>()
         const customerPhoneKeys = new Set<string>()
         const entries: ChatListEntry[] = []

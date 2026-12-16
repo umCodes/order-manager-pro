@@ -25,7 +25,7 @@ async function notifyOnce(message) {
     await sendContactCard(message.from, "Umer", supportNumber);
 }
 
-/** Parses an inbound webhook POST body: emails a notification for every message, and sends the once-per-language contact notice to each sender. */
+/** Parses an inbound webhook POST body: saves every message to the chat history, emails a notification for it, and sends the once-per-language contact notice to each sender. */
 export async function handleIncomingMessages(event) {
     let body;
     try {
@@ -43,7 +43,7 @@ export async function handleIncomingMessages(event) {
         try {
             await saveProfileName(waId, name);
         } catch (error) {
-            console.error(`Error saving WhatsApp profile name for ${waId}:`, JSON.stringify(error));
+            console.error(`Error saving WhatsApp profile name for ${waId}:`, error);
         }
     }
 
@@ -52,28 +52,31 @@ export async function handleIncomingMessages(event) {
             try {
                 await applyChatReaction(message.from, message.reaction?.message_id, message.reaction?.emoji);
             } catch (error) {
-                console.error(`Error applying reaction for message ${message?.id}:`, JSON.stringify(error));
+                console.error(`Error applying reaction for message ${message?.id}:`, error);
             }
             continue;
+        }
+
+        // Saved first, before the slower email and auto-reply: the app's
+        // Messages page reads only this, so a timeout or error further on
+        // must not leave a message that was emailed but never saved.
+        try {
+            const timestamp = message.timestamp ? Number(message.timestamp) * 1000 : Date.now();
+            await appendChatMessage(message.from, { ...message, direction: "in", timestamp });
+        } catch (error) {
+            console.error(`Error persisting chat message ${message?.id}:`, error);
         }
 
         try {
             await notifyByEmail(message);
         } catch (error) {
-            console.error(`Error emailing notification for message ${message?.id}:`, JSON.stringify(error));
+            console.error(`Error emailing notification for message ${message?.id}:`, error);
         }
 
         try {
             await notifyOnce(message);
         } catch (error) {
-            console.error(`Error handling message ${message?.id}:`, JSON.stringify(error));
-        }
-
-        try {
-            const timestamp = message.timestamp ? Number(message.timestamp) * 1000 : Date.now();
-            await appendChatMessage(message.from, { ...message, direction: "in", timestamp });
-        } catch (error) {
-            console.error(`Error persisting chat message ${message?.id}:`, JSON.stringify(error));
+            console.error(`Error handling message ${message?.id}:`, error);
         }
     }
 
@@ -83,7 +86,7 @@ export async function handleIncomingMessages(event) {
             const reason = error?.error_data?.details || error?.message || error?.title;
             await applyChatStatus(status.recipient_id, status.id, status.status, reason);
         } catch (error) {
-            console.error(`Error applying status update for message ${status?.id}:`, JSON.stringify(error));
+            console.error(`Error applying status update for message ${status?.id}:`, error);
         }
     }
 }

@@ -39,7 +39,10 @@ export async function handleIncomingMessages(event) {
     const statuses = extractStatuses(body);
     console.log(`Found ${messages.length} message(s), ${statuses.length} status update(s)`);
 
+    const receivedAt = Date.now();
+    const profileNames = new Map();
     for (const { waId, name } of extractContacts(body)) {
+        profileNames.set(waId, name);
         try {
             await saveProfileName(waId, name);
         } catch (error) {
@@ -68,7 +71,7 @@ export async function handleIncomingMessages(event) {
         }
 
         try {
-            await notifyByEmail(message);
+            await notifyByEmail(message, { profileName: profileNames.get(String(message.from)), receivedAt });
         } catch (error) {
             console.error(`Error emailing notification for message ${message?.id}:`, error);
         }

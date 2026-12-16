@@ -318,9 +318,9 @@ export async function notifyByEmail(message, { profileName, receivedAt = Date.no
         }
     }
 
-    // Laid out for a phone notification: "🟢 <customer>" (or the number, when
-    // no Zoho customer has it), with the message on the preview line below.
-    const subject = `🟢 ${customer?.customerName || customer?.personName || formatPhone(message.from)}`;
+    // Laid out for a phone notification: the customer (or the number, when no
+    // Zoho customer has it), with the message on the preview line below.
+    const subject = customer?.customerName || customer?.personName || formatPhone(message.from);
     const html = buildHtml({ message, content, customer, profileName, sentAt, receivedAt, media, inlineImageId });
 
     await sendEmail(to, subject, html, attachments.length ? attachments : undefined, { fromName: "WhatsApp" });
